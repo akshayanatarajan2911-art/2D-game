@@ -222,6 +222,52 @@ body {
   color: #4ade80;
 }
 
+.victory-crest {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.25) 0%, rgba(250, 204, 21, 0.06) 70%);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  box-shadow: 0 0 24px rgba(250, 204, 21, 0.22);
+}
+
+.victory-stats-grid {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.stat-value.rank {
+  color: #4ade80;
+}
+
+.victory-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 0.76rem;
+}
+
+.metric-chip {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  color: #cbd5e1;
+}
+
+.metric-chip strong {
+  display: block;
+  font-size: 0.86rem;
+  color: #f8fafc;
+}
+
 kbd {
   display: inline-block;
   padding: 2px 6px;

@@ -25,15 +25,15 @@
         <span><kbd>R</kbd> Restart</span>
         <span><kbd>P</kbd> Pause</span>
       </div>
-        <div class="audio-controls" aria-label="Audio and pause controls">
-          <button id="pauseBtn" class="audio-btn pause-btn hidden" type="button" title="Pause race (P / Esc)">⏸
-            Pause</button>
-          <button id="musicBtn" class="audio-btn active" type="button" title="Toggle background music (M)">Music:
-            On</button>
-          <button id="sfxBtn" class="audio-btn active" type="button" title="Toggle sound effects (N)">SFX: On</button>
-          <input id="volumeSlider" class="volume-slider" type="range" min="0" max="100" value="65"
-            aria-label="Master volume" />
-        </div>
+      <div class="audio-controls" aria-label="Audio and pause controls">
+        <button id="pauseBtn" class="audio-btn pause-btn hidden" type="button" title="Pause race (P / Esc)">⏸
+          Pause</button>
+        <button id="musicBtn" class="audio-btn active" type="button" title="Toggle background music (M)">Music:
+          On</button>
+        <button id="sfxBtn" class="audio-btn active" type="button" title="Toggle sound effects (N)">SFX: On</button>
+        <input id="volumeSlider" class="volume-slider" type="range" min="0" max="100" value="65"
+          aria-label="Master volume" />
+      </div>
     </header>
 
     <section class="canvas-stage">
@@ -159,9 +159,9 @@
             </div>
           </div>
 
-          <!-- Game Over / Race Results View -->
+          <!-- Game Over View (0 Lives) -->
           <div id="menuGameOverView" class="menu-view hidden">
-            <p id="goEyebrow" class="eyebrow">GAME OVER</p>
+            <p id="goEyebrow" class="eyebrow danger">GAME OVER</p>
             <h2 id="goTitle" class="subview-title">Hull Wrecked!</h2>
             <p id="goSubtitle" class="subtitle"></p>
 
@@ -184,6 +184,52 @@
               <div class="menu-secondary-row">
                 <button id="goSettingsBtn" class="secondary-btn" type="button">Settings</button>
                 <button id="goMainBtn" class="secondary-btn" type="button">Main Menu</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Victory / Race Complete View -->
+          <div id="menuVictoryView" class="menu-view hidden">
+            <div class="victory-crest" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="36" height="36">
+                <path d="M14 10h20v11c0 6.2-4.5 11-10 11s-10-4.8-10-11V10z" fill="#facc15" stroke="#ca8a04"
+                  stroke-width="2" />
+                <path d="M14 13H8c0 6 2.5 9 6 9" fill="none" stroke="#fde047" stroke-width="2.5"
+                  stroke-linecap="round" />
+                <path d="M34 13h6c0 6-2.5 9-6 9" fill="none" stroke="#fde047" stroke-width="2.5"
+                  stroke-linecap="round" />
+                <rect x="21" y="32" width="6" height="6" fill="#eab308" />
+                <rect x="15" y="38" width="18" height="4" rx="2" fill="#facc15" />
+              </svg>
+            </div>
+            <p id="victoryEyebrow" class="eyebrow victory">RACE COMPLETE</p>
+            <h2 id="victoryTitle" class="menu-title">Victory!</h2>
+            <p id="victorySubtitle" class="subtitle"></p>
+
+            <div class="victory-stats-grid">
+              <div class="stat-box">
+                <span class="stat-label">POSITION</span>
+                <strong id="victoryRank" class="stat-value rank">1st</strong>
+              </div>
+              <div class="stat-box highlight">
+                <span class="stat-label">FINAL SCORE</span>
+                <strong id="victoryScore" class="stat-value score">0</strong>
+                <span id="victoryBestBadge" class="best-badge hidden">NEW BEST!</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">RACE TIME</span>
+                <strong id="victoryTime" class="stat-value">00:00.0</strong>
+              </div>
+            </div>
+
+            <div id="victoryMetrics" class="victory-metrics"></div>
+            <div id="victoryStandings" class="results-list"></div>
+
+            <div class="menu-actions">
+              <button id="victoryReplayBtn" class="primary-btn menu-cta" type="button">↻ Replay Race</button>
+              <div class="menu-secondary-row">
+                <button id="victorySettingsBtn" class="secondary-btn" type="button">Settings</button>
+                <button id="victoryMainBtn" class="secondary-btn" type="button">Main Menu</button>
               </div>
             </div>
           </div>

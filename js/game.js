@@ -111,6 +111,19 @@
       this.goRestartBtn = document.getElementById("goRestartBtn");
       this.goSettingsBtn = document.getElementById("goSettingsBtn");
       this.goMainBtn = document.getElementById("goMainBtn");
+      this.menuVictoryView = document.getElementById("menuVictoryView");
+      this.victoryEyebrow = document.getElementById("victoryEyebrow");
+      this.victoryTitle = document.getElementById("victoryTitle");
+      this.victorySubtitle = document.getElementById("victorySubtitle");
+      this.victoryRank = document.getElementById("victoryRank");
+      this.victoryScore = document.getElementById("victoryScore");
+      this.victoryBestBadge = document.getElementById("victoryBestBadge");
+      this.victoryTime = document.getElementById("victoryTime");
+      this.victoryMetrics = document.getElementById("victoryMetrics");
+      this.victoryStandings = document.getElementById("victoryStandings");
+      this.victoryReplayBtn = document.getElementById("victoryReplayBtn");
+      this.victorySettingsBtn = document.getElementById("victorySettingsBtn");
+      this.victoryMainBtn = document.getElementById("victoryMainBtn");
       this.pauseStats = document.getElementById("pauseStats");
       this.menuPresetPill = document.getElementById("menuPresetPill");
       this.startBtn = document.getElementById("startBtn");
@@ -141,7 +154,9 @@
       this.settingsVolumeLabel = document.getElementById("settingsVolumeLabel");
 
       this.difficulty = "medium";
-      this.menuView = "main"; // main | instructions | settings | pause | gameover
+      this.menuView = "main"; // main | instructions | settings | pause | gameover | victory
+      this.finishOutcome = "gameover";
+      this.victoryConfetti = [];
       this.bestScore = this._loadBestScore();
       this.audio = new global.SoundEngine();
       this.track = new global.Track();
@@ -169,7 +184,8 @@
         onStart: () => {
           if (
             (this.state === "ready" && this.menuView === "main") ||
-            (this.state === "finished" && this.menuView === "gameover")
+            (this.state === "finished" &&
+              (this.menuView === "gameover" || this.menuView === "victory"))
           ) {
             this.startRace();
           } else if (this.state === "paused" && this.menuView === "pause") {
@@ -185,8 +201,11 @@
             } else {
               this.setMenuView("pause");
             }
-          } else if (this.state === "finished" && this.menuView !== "gameover") {
-            this.setMenuView("gameover");
+          } else if (
+            this.state === "finished" &&
+            this.menuView !== this.finishOutcome
+          ) {
+            this.setMenuView(this.finishOutcome);
           } else if (this.state === "ready" && this.menuView !== "main") {
             this.setMenuView("main");
           }
@@ -248,7 +267,7 @@
       if (this.settingsBackBtn) {
         this.settingsBackBtn.addEventListener("click", () => {
           if (this.state === "paused") this.setMenuView("pause");
-          else if (this.state === "finished") this.setMenuView("gameover");
+          else if (this.state === "finished") this.setMenuView(this.finishOutcome);
           else this.setMenuView("main");
         });
       }
@@ -267,6 +286,24 @@
 
       if (this.goMainBtn) {
         this.goMainBtn.addEventListener("click", () => {
+          this.returnToMainMenu();
+        });
+      }
+
+      if (this.victoryReplayBtn) {
+        this.victoryReplayBtn.addEventListener("click", () => {
+          this.startRace();
+        });
+      }
+
+      if (this.victorySettingsBtn) {
+        this.victorySettingsBtn.addEventListener("click", () => {
+          this.setMenuView("settings");
+        });
+      }
+
+      if (this.victoryMainBtn) {
+        this.victoryMainBtn.addEventListener("click", () => {
           this.returnToMainMenu();
         });
       }
@@ -365,7 +402,14 @@
     }
 
     setMenuView(view) {
-      const valid = ["main", "instructions", "settings", "pause", "gameover"];
+      const valid = [
+        "main",
+        "instructions",
+        "settings",
+        "pause",
+        "gameover",
+        "victory"
+      ];
       this.menuView = valid.includes(view) ? view : "main";
       if (this.menuMainView) {
         this.menuMainView.classList.toggle("hidden", this.menuView !== "main");
@@ -389,6 +433,12 @@
         this.menuGameOverView.classList.toggle(
           "hidden",
           this.menuView !== "gameover"
+        );
+      }
+      if (this.menuVictoryView) {
+        this.menuVictoryView.classList.toggle(
+          "hidden",
+          this.menuView !== "victory"
         );
       }
       if (this.instrPlayBtn) {
@@ -559,6 +609,7 @@
       });
       this.player = this.boats[0];
       this.scorePopups = [];
+      this.victoryConfetti = [];
       this.raceTime = 0;
       this.countdownTimer = 3.2;
       this.lastCountdownBeep = 4;
@@ -592,13 +643,32 @@
       this.resultsList.classList.add("hidden");
     }
 
+    _spawnVictoryConfetti() {
+      const colors = ["#fde047", "#38bdf8", "#4ade80", "#f97316", "#f8fafc"];
+      this.victoryConfetti = [];
+      for (let i = 0; i < 65; i++) {
+        this.victoryConfetti.push({
+          x: Math.random() * this.canvas.width,
+          y: -Math.random() * this.canvas.height * 0.5,
+          vx: (Math.random() - 0.5) * 45,
+          vy: 55 + Math.random() * 85,
+          size: 4 + Math.random() * 4,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 6,
+          color: colors[i % colors.length]
+        });
+      }
+    }
+
     _finishRace() {
       this.state = "finished";
+      this.finishOutcome = "victory";
       this._syncPauseButton();
       this.audio.updateBoatAudio(false, 0, 0, false, 0);
       const standings = this._getStandings();
       const playerRank = standings.findIndex((b) => b.isPlayer) + 1;
       this.audio.playFinish(playerRank === 1);
+
       const rankBonus = [500, 300, 150, 50][playerRank - 1] || 0;
       const lifeBonus = this.player.lives * 150;
       this.player.score += rankBonus + lifeBonus;
@@ -607,38 +677,58 @@
       const isNewBest = this._saveBestScore(finalScore);
       const raceTimeStr = formatTime(this.player.finishTime || this.raceTime);
 
-      if (this.goEyebrow) {
-        this.goEyebrow.textContent =
-          playerRank === 1 ? "RACE COMPLETE • 1ST PLACE" : "RACE COMPLETE";
-        this.goEyebrow.className =
-          playerRank === 1 ? "eyebrow victory" : "eyebrow";
+      if (playerRank <= 2) {
+        this._spawnVictoryConfetti();
       }
-      if (this.goTitle) {
-        this.goTitle.textContent =
-          playerRank === 1 ? "Victory!" : `Finished ${ordinal(playerRank)}!`;
+
+      if (this.victoryEyebrow) {
+        this.victoryEyebrow.textContent =
+          playerRank === 1
+            ? "1ST PLACE • CHAMPION"
+            : `PODIUM FINISH • ${this.difficulty.toUpperCase()}`;
+        this.victoryEyebrow.className = "eyebrow victory";
       }
-      if (this.goSubtitle) {
-        this.goSubtitle.textContent = `Completed ${TOTAL_LAPS} laps (${this.difficulty.toUpperCase()}) • Distance: ${this.player
-          .getDistanceMeters()
-          .toLocaleString()} m • Gates: ${this.player.gatesPassed} • CP: ${
-          this.player.checkpointsCompleted
-        }`;
+      if (this.victoryTitle) {
+        this.victoryTitle.textContent =
+          playerRank === 1 ? "Victory!" : `${ordinal(playerRank)} Place!`;
       }
-      if (this.goFinalScore) {
-        this.goFinalScore.textContent = finalScore.toLocaleString();
+      if (this.victorySubtitle) {
+        this.victorySubtitle.textContent =
+          playerRank === 1
+            ? `You conquered all ${TOTAL_LAPS} laps on ${this.difficulty.toUpperCase()} mode!`
+            : `You completed the ${TOTAL_LAPS}-lap river circuit on ${this.difficulty.toUpperCase()} mode.`;
       }
-      if (this.goBestBadge) {
-        this.goBestBadge.classList.toggle("hidden", !isNewBest);
+      if (this.victoryRank) {
+        this.victoryRank.textContent = `${ordinal(playerRank)}/${this.boats.length}`;
       }
-      if (this.goRaceTime) {
-        this.goRaceTime.textContent = raceTimeStr;
+      if (this.victoryScore) {
+        this.victoryScore.textContent = finalScore.toLocaleString();
       }
-      if (this.goDetailsList) {
-        this.goDetailsList.innerHTML = standings
+      if (this.victoryBestBadge) {
+        this.victoryBestBadge.classList.toggle("hidden", !isNewBest);
+      }
+      if (this.victoryTime) {
+        this.victoryTime.textContent = raceTimeStr;
+      }
+      if (this.victoryMetrics) {
+        this.victoryMetrics.innerHTML = `
+          <div class="metric-chip"><span>Distance</span><strong>${this.player
+            .getDistanceMeters()
+            .toLocaleString()} m</strong></div>
+          <div class="metric-chip"><span>Gates / CP</span><strong>${
+            this.player.gatesPassed
+          } / ${this.player.checkpointsCompleted}</strong></div>
+          <div class="metric-chip"><span>Bonus</span><strong>+${
+            rankBonus + lifeBonus
+          } pts</strong></div>
+        `;
+      }
+      if (this.victoryStandings) {
+        this.victoryStandings.innerHTML = standings
           .map((boat, idx) => {
             const timeLabel = boat.finishTime
               ? formatTime(boat.finishTime)
-              : "Racing";
+              : `${boat.getRaceProgressPercent()}%`;
             return `<div class="result-row">
               <span><strong>${ordinal(idx + 1)}</strong> ${boat.name}</span>
               <span>${timeLabel}</span>
@@ -646,16 +736,14 @@
           })
           .join("");
       }
-      if (this.goRestartBtn) {
-        this.goRestartBtn.textContent = "↻ Race Again";
-      }
 
-      this.setMenuView("gameover");
+      this.setMenuView("victory");
       this.overlay.classList.remove("hidden");
     }
 
     _gameOver() {
       this.state = "finished";
+      this.finishOutcome = "gameover";
       this._syncPauseButton();
       this.audio.updateBoatAudio(false, 0, 0, false, 0);
       this.audio.playGameOver();
@@ -747,6 +835,18 @@
 
       if (this.state !== "racing") {
         this.audio.updateBoatAudio(false, 0, 0, false, 0);
+        if (this.victoryConfetti.length > 0) {
+          for (let i = 0; i < this.victoryConfetti.length; i++) {
+            const c = this.victoryConfetti[i];
+            c.x += c.vx * dt;
+            c.y += c.vy * dt;
+            c.rot += c.vRot * dt;
+            if (c.y > this.canvas.height + 12) {
+              c.y = -10;
+              c.x = Math.random() * this.canvas.width;
+            }
+          }
+        }
         return;
       }
 
@@ -841,6 +941,11 @@
 
       // In-canvas HUD
       this._drawHUD(ctx);
+
+      // Celebratory confetti on victory
+      if (this.victoryConfetti.length > 0) {
+        this._drawVictoryConfetti(ctx);
+      }
 
       // Countdown banner
       if (this.state === "countdown") {
@@ -1055,6 +1160,18 @@
           ctx.fillText(pillLabel, this.canvas.width / 2, pillY + pillH / 2 + 0.5);
           ctx.restore();
         }
+      }
+    }
+
+    _drawVictoryConfetti(ctx) {
+      for (let i = 0; i < this.victoryConfetti.length; i++) {
+        const c = this.victoryConfetti[i];
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.rotate(c.rot);
+        ctx.fillStyle = c.color;
+        ctx.fillRect(-c.size * 0.6, -c.size * 0.35, c.size * 1.2, c.size * 0.7);
+        ctx.restore();
       }
     }
 
