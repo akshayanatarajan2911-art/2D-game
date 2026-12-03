@@ -233,7 +233,7 @@
 
       // Boats
       for (let i = 0; i < this.boats.length; i++) {
-        this.boats[i].draw(ctx);
+        this.boats[i].draw(ctx, this.ambientTime);
       }
 
       // Overhead Start/Finish racing gantry above boats

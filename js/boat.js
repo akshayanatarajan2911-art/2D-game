@@ -7,6 +7,7 @@
       this.name = options.name;
       this.color = options.color;
       this.trimColor = options.trimColor;
+      this.number = options.number || (options.isPlayer ? "01" : "");
       this.isPlayer = Boolean(options.isPlayer);
       this.aiSkill = options.aiSkill || 0.92;
       this.aiLaneOffset = options.aiLaneOffset || 0;
@@ -17,6 +18,13 @@
       this.vx = 0;
       this.vy = 0;
       this.radius = 14;
+
+      // Smooth control & dynamic hull pose
+      this.currentThrottle = 0;
+      this.currentSteer = 0;
+      this.bankAngle = 0; // -1..1 roll into turns
+      this.planing = 0;   // 0..1 bow lift at speed
+      this.bobPhase = Math.random() * Math.PI * 2;
 
       // Boost state
       this.boost = 100;
@@ -31,37 +39,45 @@
       this.maxSectorReached = 0; // 0..3 quarter-track checkpoints
       this.totalProgress = 0;
 
-      // Wake trail particles
+      // Wake trail & spray particles
       this.wakes = [];
+      this.sprays = [];
       this.wakeAccum = 0;
+      this.sprayAccum = 0;
     }
 
     update(dt, track, input, totalLaps, raceTime) {
-      let throttle = 0;
-      let steer = 0;
+      let targetThrottle = 0;
+      let targetSteer = 0;
       let wantBoost = false;
 
       if (!this.finished) {
         if (this.isPlayer) {
-          if (input.up) throttle += 1;
-          if (input.down) throttle -= 0.55;
-          if (input.left) steer -= 1;
-          if (input.right) steer += 1;
+          if (input.up) targetThrottle += 1;
+          if (input.down) targetThrottle -= 0.55;
+          if (input.left) targetSteer -= 1;
+          if (input.right) targetSteer += 1;
           wantBoost = input.boost;
         } else {
           const aiCtrl = this._computeAIControl(track);
-          throttle = aiCtrl.throttle;
-          steer = aiCtrl.steer;
+          targetThrottle = aiCtrl.throttle;
+          targetSteer = aiCtrl.steer;
           wantBoost = aiCtrl.boost;
         }
       }
+
+      // Smooth input ramping for fluid speedboat handling
+      const throttleEase = 1 - Math.exp(-10 * dt);
+      const steerEase = 1 - Math.exp(-12 * dt);
+      this.currentThrottle += (targetThrottle - this.currentThrottle) * throttleEase;
+      this.currentSteer += (targetSteer - this.currentSteer) * steerEase;
 
       // Boost energy & pad boost
       if (this.padBoostTimer > 0) {
         this.padBoostTimer = Math.max(0, this.padBoostTimer - dt);
       }
 
-      if (wantBoost && throttle > 0 && this.boost > 2) {
+      if (wantBoost && this.currentThrottle > 0.15 && this.boost > 2) {
         this.isBoosting = true;
         this.boost = Math.max(0, this.boost - 38 * dt);
       } else {
@@ -70,24 +86,33 @@
       }
 
       const activeBoost = this.isBoosting || this.padBoostTimer > 0;
-      const maxAccel = (this.isPlayer ? 360 : 350 * this.aiSkill) * (activeBoost ? 1.48 : 1);
+      const maxAccel =
+        (this.isPlayer ? 365 : 350 * this.aiSkill) * (activeBoost ? 1.48 : 1);
 
       const fx = Math.cos(this.angle);
       const fy = Math.sin(this.angle);
 
       // Apply forward/reverse thrust
-      this.vx += fx * throttle * maxAccel * dt;
-      this.vy += fy * throttle * maxAccel * dt;
+      this.vx += fx * this.currentThrottle * maxAccel * dt;
+      this.vy += fy * this.currentThrottle * maxAccel * dt;
 
-      // Water steering (stronger when moving, slight drift)
+      // Subtle downstream river current push
+      const currSample = track.samples[this.lastSampleIdx];
+      if (currSample) {
+        this.vx += currSample.tx * 16 * dt;
+        this.vy += currSample.ty * 16 * dt;
+      }
+
+      // Water steering (progressive rudder response + carving drift)
       const speed = Math.hypot(this.vx, this.vy);
       const forwardSpeed = this.vx * fx + this.vy * fy;
-      const turnAuthority = Math.min(1, 0.28 + speed / 150);
+      const turnAuthority = Math.min(1, 0.25 + speed / 140);
       const reverseSign = forwardSpeed < -15 ? -1 : 1;
-      const turnRate = (this.isPlayer ? 3.25 : 3.4) * turnAuthority * reverseSign;
-      this.angle += steer * turnRate * dt;
+      const turnRate =
+        (this.isPlayer ? 3.35 : 3.4) * turnAuthority * reverseSign;
+      this.angle += this.currentSteer * turnRate * dt;
 
-      // Decompose velocity into forward & lateral components for realistic boat drift
+      // Decompose velocity into forward & lateral components for realistic hydro-drift
       const nfx = Math.cos(this.angle);
       const nfy = Math.sin(this.angle);
       const rx = -nfy;
@@ -96,8 +121,8 @@
       const vForward = this.vx * nfx + this.vy * nfy;
       const vLateral = this.vx * rx + this.vy * ry;
 
-      const forwardDrag = Math.exp(-1.55 * dt);
-      const lateralDrag = Math.exp(-5.4 * dt);
+      const forwardDrag = Math.exp(-1.5 * dt);
+      const lateralDrag = Math.exp(-5.6 * dt);
 
       const dampedForward = vForward * forwardDrag;
       const dampedLateral = vLateral * lateralDrag;
@@ -106,7 +131,8 @@
       this.vy = nfy * dampedForward + ry * dampedLateral;
 
       // Cap top speed
-      const maxSpeed = (this.isPlayer ? 270 : 255 * this.aiSkill) * (activeBoost ? 1.35 : 1);
+      const maxSpeed =
+        (this.isPlayer ? 275 : 255 * this.aiSkill) * (activeBoost ? 1.35 : 1);
       const newSpeed = Math.hypot(this.vx, this.vy);
       if (newSpeed > maxSpeed) {
         const scale = maxSpeed / newSpeed;
@@ -117,14 +143,21 @@
       this.x += this.vx * dt;
       this.y += this.vy * dt;
 
+      // Update dynamic hull roll (bank) & bow planing lift
+      const speedRatio = Math.min(1, newSpeed / 230);
+      const targetBank = this.currentSteer * speedRatio;
+      const targetPlaning = Math.min(1, Math.max(0, vForward / 240));
+      this.bankAngle += (targetBank - this.bankAngle) * (1 - Math.exp(-8 * dt));
+      this.planing += (targetPlaning - this.planing) * (1 - Math.exp(-6 * dt));
+
       // Track boundaries, boost pads, and buoys
       this._handleTrackInteractions(track);
 
       // Lap & progress update
       this._updateLapProgress(track, totalLaps, raceTime);
 
-      // Wake trail particles
-      this._updateWakes(dt, newSpeed, activeBoost);
+      // Wake trail & bow/turn spray particles
+      this._updateWakes(dt, newSpeed, vLateral, activeBoost);
     }
 
     _computeAIControl(track) {
@@ -150,7 +183,7 @@
     }
 
     _handleTrackInteractions(track) {
-      // Sandbank containment using nearest centerline sample
+      // Riverbank containment using nearest centerline sample
       const nearest = track.getNearestSample(this.x, this.y);
       const maxOffset = track.halfWidth - this.radius;
 
@@ -160,7 +193,7 @@
         this.x = nearest.sample.x + nearest.sample.nx * clampedOffset;
         this.y = nearest.sample.y + nearest.sample.ny * clampedOffset;
 
-        // Dampen outward velocity and apply mild sandbank friction
+        // Dampen outward velocity and apply mild bank friction
         const vn = this.vx * nearest.sample.nx + this.vy * nearest.sample.ny;
         if (vn * sign > 0) {
           this.vx -= nearest.sample.nx * vn * 1.25;
@@ -248,29 +281,101 @@
       }
     }
 
-    _updateWakes(dt, speed, activeBoost) {
+    _updateWakes(dt, speed, vLateral, activeBoost) {
+      // Update expanding stern & V-wake ripples
       for (let i = this.wakes.length - 1; i >= 0; i--) {
         const w = this.wakes[i];
         w.life -= dt;
-        w.r += 16 * dt;
+        w.r += w.expand * dt;
+        w.x += w.vx * dt;
+        w.y += w.vy * dt;
         if (w.life <= 0) {
           this.wakes.splice(i, 1);
         }
       }
 
-      if (speed > 25) {
-        this.wakeAccum += dt * (activeBoost ? 45 : 26);
+      // Update side water spray droplets
+      for (let i = this.sprays.length - 1; i >= 0; i--) {
+        const s = this.sprays[i];
+        s.life -= dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.vx *= Math.exp(-3.5 * dt);
+        s.vy *= Math.exp(-3.5 * dt);
+        if (s.life <= 0) {
+          this.sprays.splice(i, 1);
+        }
+      }
+
+      const cos = Math.cos(this.angle);
+      const sin = Math.sin(this.angle);
+      const rx = -sin;
+      const ry = cos;
+
+      if (speed > 24) {
+        const rate = activeBoost ? 52 : 30;
+        this.wakeAccum += dt * rate;
         while (this.wakeAccum >= 1) {
           this.wakeAccum -= 1;
-          const sternX = this.x - Math.cos(this.angle) * 14;
-          const sternY = this.y - Math.sin(this.angle) * 14;
+
+          // Center propeller churn directly behind outboard motor
+          const sternX = this.x - cos * 17;
+          const sternY = this.y - sin * 17;
           this.wakes.push({
-            x: sternX + (Math.random() - 0.5) * 4,
-            y: sternY + (Math.random() - 0.5) * 4,
-            r: activeBoost ? 5 : 3.5,
-            life: activeBoost ? 0.55 : 0.42,
-            maxLife: activeBoost ? 0.55 : 0.42,
+            x: sternX + (Math.random() - 0.5) * 2.5,
+            y: sternY + (Math.random() - 0.5) * 2.5,
+            vx: -cos * 16,
+            vy: -sin * 16,
+            r: activeBoost ? 4.5 : 3,
+            expand: activeBoost ? 18 : 13,
+            life: activeBoost ? 0.55 : 0.44,
+            maxLife: activeBoost ? 0.55 : 0.44,
             boost: activeBoost
+          });
+
+          // V-shaped hull wake ripples fanning from port & starboard quarters
+          const waveSpeed = 24 + speed * 0.08;
+          [-1, 1].forEach((side) => {
+            const qx = this.x - cos * 4 + rx * side * 7;
+            const qy = this.y - sin * 4 + ry * side * 7;
+            this.wakes.push({
+              x: qx,
+              y: qy,
+              vx: rx * side * waveSpeed - cos * 10,
+              vy: ry * side * waveSpeed - sin * 10,
+              r: 2.2,
+              expand: 14,
+              life: 0.48,
+              maxLife: 0.48,
+              boost: false
+            });
+          });
+        }
+      }
+
+      // Carving turn spray droplets when banking or boosting
+      const turnIntensity = Math.abs(vLateral) + Math.abs(this.bankAngle) * 45;
+      if (speed > 75 && (turnIntensity > 35 || activeBoost)) {
+        this.sprayAccum += dt * (activeBoost ? 40 : 28);
+        while (this.sprayAccum >= 1) {
+          this.sprayAccum -= 1;
+          const side =
+            Math.abs(this.bankAngle) > 0.12
+              ? -Math.sign(this.bankAngle)
+              : Math.random() > 0.5
+              ? 1
+              : -1;
+          const originX = this.x + cos * 3 + rx * side * 8;
+          const originY = this.y + sin * 3 + ry * side * 8;
+          const sprayOut = 32 + Math.random() * 28;
+          this.sprays.push({
+            x: originX,
+            y: originY,
+            vx: rx * side * sprayOut - cos * (15 + Math.random() * 20),
+            vy: ry * side * sprayOut - sin * (15 + Math.random() * 20),
+            r: 1.2 + Math.random() * 1.4,
+            life: 0.25 + Math.random() * 0.16,
+            maxLife: 0.41
           });
         }
       }
@@ -281,9 +386,10 @@
     }
 
     drawWake(ctx) {
+      // Soft V-wake & prop foam ripples
       for (let i = 0; i < this.wakes.length; i++) {
         const w = this.wakes[i];
-        const alpha = Math.max(0, w.life / w.maxLife) * 0.45;
+        const alpha = Math.max(0, w.life / w.maxLife) * (w.boost ? 0.5 : 0.34);
         ctx.fillStyle = w.boost
           ? `rgba(103, 232, 249, ${alpha})`
           : `rgba(224, 242, 254, ${alpha})`;
@@ -291,78 +397,248 @@
         ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      // Crisp spray droplets
+      for (let i = 0; i < this.sprays.length; i++) {
+        const s = this.sprays[i];
+        const alpha = Math.max(0, s.life / s.maxLife) * 0.78;
+        ctx.fillStyle = `rgba(240, 249, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    draw(ctx) {
-      ctx.save();
-      ctx.translate(this.x, this.y);
-      ctx.rotate(this.angle);
+    draw(ctx, timeSec = 0) {
+      const bobAmt = (1 - this.planing * 0.75) * Math.sin(timeSec * 3.4 + this.bobPhase);
+      const bobY = bobAmt * 0.9;
+      const rollShift = this.bankAngle * 2.2;
+      const rollScaleY = 1 - Math.abs(this.bankAngle) * 0.08;
+      const planingScaleX = 1 + this.planing * 0.05;
+      const activeBoost = this.isBoosting || this.padBoostTimer > 0;
+      const speed = Math.hypot(this.vx, this.vy);
 
-      // Soft drop shadow on water
-      ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+      ctx.save();
+      ctx.translate(this.x, this.y + bobY);
+      ctx.rotate(this.angle);
+      ctx.scale(planingScaleX, rollScaleY);
+
+      // 1. Water contact shadow (shifts slightly with planing & bank)
+      ctx.fillStyle = "rgba(3, 18, 28, 0.32)";
       ctx.beginPath();
-      ctx.moveTo(20, 2);
-      ctx.quadraticCurveTo(4, 13, -15, 11);
-      ctx.lineTo(-17, -7);
-      ctx.quadraticCurveTo(4, -9, 20, 2);
+      ctx.moveTo(22, 2 + this.planing * 1.5);
+      ctx.quadraticCurveTo(6, 13.5, -15, 11.5);
+      ctx.lineTo(-17, -7.5);
+      ctx.quadraticCurveTo(6, -9.5, 22, 2 + this.planing * 1.5);
+      ctx.closePath();
       ctx.fill();
 
-      // Hull outer shape
+      // 2. Active bow cut-water foam V-crest when moving
+      if (speed > 40) {
+        const crestAlpha = Math.min(0.65, speed / 240);
+        ctx.strokeStyle = `rgba(240, 249, 255, ${crestAlpha})`;
+        ctx.lineWidth = 1.7;
+        ctx.beginPath();
+        ctx.moveTo(21, 0);
+        ctx.quadraticCurveTo(10, 9.5, -4, 12.5);
+        ctx.moveTo(21, 0);
+        ctx.quadraticCurveTo(10, -9.5, -4, -12.5);
+        ctx.stroke();
+      }
+
+      // 3. Outer sculpted V-hull & gunwale rim
       ctx.fillStyle = this.color;
       ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(19, 0);
-      ctx.quadraticCurveTo(5, 11, -15, 9);
-      ctx.lineTo(-17, -9);
-      ctx.quadraticCurveTo(5, -11, 19, 0);
+      ctx.moveTo(21, 0);
+      ctx.bezierCurveTo(13, 8.5, 1, 10.5, -15, 9.2);
+      ctx.lineTo(-16.5, 6.5);
+      ctx.lineTo(-16.5, -6.5);
+      ctx.lineTo(-15, -9.2);
+      ctx.bezierCurveTo(1, -10.5, 13, -8.5, 21, 0);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Deck racing stripe / trim
-      ctx.fillStyle = this.trimColor;
+      // Subtle hull bevel shading (simulates 3D hull roll)
+      ctx.fillStyle =
+        this.bankAngle >= 0
+          ? "rgba(0, 0, 0, 0.16)"
+          : "rgba(255, 255, 255, 0.16)";
       ctx.beginPath();
-      ctx.moveTo(13, 0);
-      ctx.quadraticCurveTo(2, 6, -12, 5);
-      ctx.lineTo(-12, -5);
-      ctx.quadraticCurveTo(2, -6, 13, 0);
+      ctx.moveTo(20, 0);
+      ctx.bezierCurveTo(12, 8, 0, 9.8, -14.5, 8.6);
+      ctx.lineTo(-14.5, 0);
       ctx.closePath();
       ctx.fill();
 
-      // Cockpit windshield
+      // 4. Inner raised foredeck & racing livery
+      ctx.save();
+      ctx.translate(0, rollShift * 0.45);
+
+      // Sleek foredeck surface
+      ctx.fillStyle = this.isPlayer ? "#f8fafc" : this.trimColor;
+      ctx.beginPath();
+      ctx.moveTo(16.5, 0);
+      ctx.bezierCurveTo(9, 6.2, -1, 7.2, -13, 6.5);
+      ctx.lineTo(-13, -6.5);
+      ctx.bezierCurveTo(-1, -7.2, 9, -6.2, 16.5, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Twin racing stripe down the bow
+      if (this.isPlayer) {
+        ctx.fillStyle = "#dc2626";
+        ctx.beginPath();
+        ctx.moveTo(16, 0);
+        ctx.lineTo(4, 2.4);
+        ctx.lineTo(-12, 2.2);
+        ctx.lineTo(-12, -2.2);
+        ctx.lineTo(4, -2.4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp center pinstripe
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(-12, -0.55, 24, 1.1);
+      } else {
+        ctx.fillStyle = this.color;
+        ctx.fillRect(-11, -1.5, 21, 3);
+      }
+
+      // Port (red) & Starboard (green) bow navigation lights
+      if (this.isPlayer) {
+        ctx.fillStyle = "#ef4444";
+        ctx.beginPath();
+        ctx.arc(11.5, -4.4, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#22c55e";
+        ctx.beginPath();
+        ctx.arc(11.5, 4.4, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 5. Recessed open cockpit bay
+      ctx.fillStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.moveTo(2.5, 0);
+      ctx.quadraticCurveTo(-1, 5.2, -10.5, 4.6);
+      ctx.lineTo(-11.5, -4.6);
+      ctx.quadraticCurveTo(-1, -5.2, 2.5, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Wrap-around tinted windshield with specular highlight
+      const glassGrad = ctx.createLinearGradient(5, -5, -1, 5);
+      glassGrad.addColorStop(0, "#38bdf8");
+      glassGrad.addColorStop(0.5, "#0f172a");
+      glassGrad.addColorStop(1, "#1e3a5f");
+      ctx.fillStyle = glassGrad;
+      ctx.beginPath();
+      ctx.moveTo(6.5, 0);
+      ctx.quadraticCurveTo(3, 5.6, -2.2, 5.4);
+      ctx.lineTo(-0.5, 3.3);
+      ctx.quadraticCurveTo(2.5, 0, -0.5, -3.3);
+      ctx.lineTo(-2.2, -5.4);
+      ctx.quadraticCurveTo(3, -5.6, 6.5, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glass reflection streak
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.7)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(4.8, -1.2);
+      ctx.lineTo(1.5, -3.5);
+      ctx.stroke();
+
+      // Cockpit seat & helmeted pilot leaning slightly with turns
+      const pilotLean = rollShift * 0.45;
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(-9.2, -3.1 + pilotLean, 4.2, 6.2);
+
+      // Pilot shoulders
+      ctx.fillStyle = this.isPlayer ? "#e2e8f0" : this.trimColor;
+      ctx.beginPath();
+      ctx.ellipse(-6.2, pilotLean, 2.3, 3.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pilot racing helmet & visor
+      ctx.fillStyle = this.isPlayer ? "#facc15" : "#f8fafc";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(-5.3, pilotLean, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Helmet dark visor facing forward
       ctx.fillStyle = "#0f172a";
       ctx.beginPath();
-      ctx.moveTo(5, 0);
-      ctx.lineTo(-3, 5);
-      ctx.lineTo(-6, 4);
-      ctx.lineTo(-6, -4);
-      ctx.lineTo(-3, -5);
-      ctx.closePath();
+      ctx.arc(-4.5, pilotLean, 1.5, -0.8, 0.8);
       ctx.fill();
 
-      // Boost flame / jet spray when active
-      if (this.isBoosting || this.padBoostTimer > 0) {
-        ctx.fillStyle = "#38bdf8";
+      ctx.restore();
+
+      // 6. Pivoting Stern Outboard Motor & Prop Wash
+      ctx.save();
+      ctx.translate(-16.5, 0);
+      ctx.rotate(-this.currentSteer * 0.42);
+
+      // Dynamic water churn / boost hydro-jet behind propeller
+      if (this.currentThrottle > 0.1 || activeBoost) {
+        const jetLen = activeBoost
+          ? 14 + Math.random() * 6
+          : 5 + Math.max(0, this.currentThrottle) * 5 + Math.random() * 2.5;
+        const jetGrad = ctx.createLinearGradient(0, 0, -jetLen, 0);
+        jetGrad.addColorStop(
+          0,
+          activeBoost ? "rgba(103, 232, 249, 0.95)" : "rgba(240, 249, 255, 0.85)"
+        );
+        jetGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = jetGrad;
         ctx.beginPath();
-        ctx.moveTo(-17, -4);
-        ctx.lineTo(-27 - Math.random() * 5, 0);
-        ctx.lineTo(-17, 4);
+        ctx.moveTo(-2, -3);
+        ctx.lineTo(-jetLen - 3, 0);
+        ctx.lineTo(-2, 3);
         ctx.closePath();
         ctx.fill();
       }
 
+      // Outboard motor bracket & cowling
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1;
+      ctx.fillRect(-4.5, -3.1, 5.5, 6.2);
+      ctx.strokeRect(-4.5, -3.1, 5.5, 6.2);
+
+      // Motor cowling racing accent stripe
+      ctx.fillStyle = this.color;
+      ctx.fillRect(-3.8, -1.3, 3.6, 2.6);
       ctx.restore();
 
-      // Player indicator marker above player boat
+      ctx.restore();
+
+      // 7. Crisp floating player indicator chevron
       if (this.isPlayer) {
+        const pulse = Math.sin(timeSec * 4.5) * 1.6;
         ctx.save();
-        ctx.translate(this.x, this.y - 23);
+        ctx.translate(this.x, this.y - 24 + pulse);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+        ctx.beginPath();
+        ctx.moveTo(0, 7.5);
+        ctx.lineTo(-6, -2.5);
+        ctx.lineTo(6, -2.5);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.fillStyle = "#fde047";
         ctx.beginPath();
         ctx.moveTo(0, 6);
-        ctx.lineTo(-5, -2);
-        ctx.lineTo(5, -2);
+        ctx.lineTo(-4.5, -1.5);
+        ctx.lineTo(4.5, -1.5);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
