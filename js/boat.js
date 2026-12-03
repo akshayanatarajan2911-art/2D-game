@@ -62,7 +62,15 @@
       // Boost state
       this.boost = 100;
       this.padBoostTimer = 0;
+      this.padScoreCooldown = 0;
       this.isBoosting = false;
+
+      // Race telemetry: score, distance & remaining lives
+      this.maxLives = 3;
+      this.lives = 3;
+      this.invulnTimer = 0;
+      this.distancePx = 0;
+      this.score = 0;
 
       // Active river current telemetry
       this.activeCurrentLabel = null;
@@ -109,9 +117,15 @@
       this.currentThrottle += (targetThrottle - this.currentThrottle) * throttleEase;
       this.currentSteer += (targetSteer - this.currentSteer) * steerEase;
 
-      // Boost energy & pad boost
+      // Boost energy, pad cooldown & invulnerability grace timer
       if (this.padBoostTimer > 0) {
         this.padBoostTimer = Math.max(0, this.padBoostTimer - dt);
+      }
+      if (this.padScoreCooldown > 0) {
+        this.padScoreCooldown = Math.max(0, this.padScoreCooldown - dt);
+      }
+      if (this.invulnTimer > 0) {
+        this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       }
 
       if (wantBoost && this.currentThrottle > 0.15 && this.boost > 2) {
@@ -218,6 +232,9 @@
       this.vy = relVy + current.vy;
       const newSpeed = Math.hypot(this.vx, this.vy);
 
+      const prevX = this.x;
+      const prevY = this.y;
+
       this.x += this.vx * dt;
       this.y += this.vy * dt;
 
@@ -230,6 +247,14 @@
 
       // Track boundaries, boost pads, and buoys
       this._handleTrackInteractions(track);
+
+      // Accumulate true post-collision distance and distance-based score
+      if (!this.finished) {
+        const stepDist = Math.hypot(this.x - prevX, this.y - prevY);
+        this.distancePx += stepDist;
+        const mult = activeBoost || this.activeCurrentType === "rapid" ? 1.5 : 1;
+        this.score += stepDist * 0.14 * mult;
+      }
 
       // Lap & progress update
       this._updateLapProgress(track, totalLaps, raceTime);
@@ -337,7 +362,23 @@
         if (-vn > 38) {
           this._spawnImpactSplash(mtv.contactX, mtv.contactY, mtv.nx, mtv.ny, -vn);
         }
+        return -vn;
       }
+      return 0;
+    }
+
+    _damageFromHazard(impactSpeed) {
+      if (
+        !this.isPlayer ||
+        this.finished ||
+        this.invulnTimer > 0 ||
+        impactSpeed <= 32
+      ) {
+        return;
+      }
+      this.lives = Math.max(0, this.lives - 1);
+      this.invulnTimer = 1.6;
+      this.score = Math.max(0, this.score - 50);
     }
 
     _handleTrackInteractions(track) {
@@ -376,6 +417,10 @@
         if (Col.polygonVsCircle(hull, pad.x, pad.y, pad.radius)) {
           this.padBoostTimer = 1.05;
           this.boost = Math.min(100, this.boost + 25);
+          if (this.padScoreCooldown <= 0 && !this.finished) {
+            this.score += 50;
+            this.padScoreCooldown = 1.25;
+          }
         }
       }
 
@@ -404,7 +449,8 @@
 
         const mtv = Col.polygonVsPolygon(hull, g.hitbox);
         if (mtv) {
-          this._applySpriteHit(mtv, g.vx, g.vy, 1.45, 0.85);
+          const impact = this._applySpriteHit(mtv, g.vx, g.vy, 1.45, 0.85);
+          this._damageFromHazard(impact);
           hull = this.getHullPolygon();
         }
       }
@@ -422,13 +468,14 @@
 
         const mtv = Col.polygonVsPolygon(hull, targetPoly);
         if (mtv) {
-          this._applySpriteHit(
+          const impact = this._applySpriteHit(
             mtv,
             0,
             0,
             ob.kind === "rock" ? 1.5 : 1.4,
             ob.kind === "rock" ? 0.8 : 0.84
           );
+          this._damageFromHazard(impact);
           hull = this.getHullPolygon();
         }
       }
@@ -455,10 +502,12 @@
           if (!this.finished) {
             this.finished = true;
             this.finishTime = raceTime;
+            this.score += 250;
           }
         } else {
           this.lap += 1;
           this.maxSectorReached = 0;
+          this.score += 250;
         }
       }
 
@@ -581,6 +630,14 @@
       return Math.round(Math.hypot(this.vx, this.vy) * 0.22);
     }
 
+    getDistanceMeters() {
+      return Math.round(this.distancePx * 0.12);
+    }
+
+    getScore() {
+      return Math.floor(this.score);
+    }
+
     drawWake(ctx) {
       // Soft V-wake & prop foam ripples
       for (let i = 0; i < this.wakes.length; i++) {
@@ -615,6 +672,9 @@
       const speed = Math.hypot(this.vx, this.vy);
 
       ctx.save();
+      if (this.invulnTimer > 0 && Math.sin(timeSec * 24) > 0) {
+        ctx.globalAlpha = 0.45;
+      }
       ctx.translate(this.x, this.y + bobY);
       ctx.rotate(this.angle);
       ctx.scale(planingScaleX, rollScaleY);

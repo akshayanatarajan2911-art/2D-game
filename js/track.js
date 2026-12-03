@@ -140,10 +140,11 @@
     }
 
     _isInHudZone(x, y) {
-      // Keep top-left and top-right HUD areas visually uncluttered
-      const inLeftHud = x < 245 && y < 85;
-      const inRightHud = x > this.width - 305 && y < 85;
-      return inLeftHud || inRightHud;
+      // Keep top-left, top-right, and bottom-left HUD corners uncluttered
+      const inTopLeftHud = x < 278 && y < 85;
+      const inTopRightHud = x > this.width - 310 && y < 85;
+      const inBottomLeftHud = x < 264 && y > this.height - 84;
+      return inTopLeftHud || inTopRightHud || inBottomLeftHud;
     }
 
     _isNearFinishVenue(x, y) {

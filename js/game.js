@@ -139,12 +139,17 @@
       this.state = "finished";
       const standings = this._getStandings();
       const playerRank = standings.findIndex((b) => b.isPlayer) + 1;
+      const rankBonus = [500, 300, 150, 50][playerRank - 1] || 0;
+      const lifeBonus = this.player.lives * 150;
+      this.player.score += rankBonus + lifeBonus;
 
       this.overlayTitle.textContent =
         playerRank === 1 ? "Victory!" : `Finished ${ordinal(playerRank)}!`;
-      this.overlaySubtitle.textContent = `You completed the ${TOTAL_LAPS}-lap river circuit in ${formatTime(
+      this.overlaySubtitle.textContent = `Time: ${formatTime(
         this.player.finishTime || this.raceTime
-      )}.`;
+      )}  •  Distance: ${this.player.getDistanceMeters().toLocaleString()} m  •  Score: ${this.player
+        .getScore()
+        .toLocaleString()}`;
 
       this.resultsList.innerHTML = standings
         .map((boat, idx) => {
@@ -160,6 +165,30 @@
 
       this.resultsList.classList.remove("hidden");
       this.startBtn.textContent = "Race Again";
+      this.overlay.classList.remove("hidden");
+    }
+
+    _gameOver() {
+      this.state = "finished";
+      this.overlayTitle.textContent = "Hull Wrecked!";
+      this.overlaySubtitle.textContent = `You lost all ${this.player.maxLives} lives after ${this.player
+        .getDistanceMeters()
+        .toLocaleString()} m.`;
+
+      this.resultsList.innerHTML = `
+        <div class="result-row"><span><strong>Final Score</strong></span><span>${this.player
+          .getScore()
+          .toLocaleString()}</span></div>
+        <div class="result-row"><span><strong>Distance</strong></span><span>${this.player
+          .getDistanceMeters()
+          .toLocaleString()} m</span></div>
+        <div class="result-row"><span><strong>Time Survived</strong></span><span>${formatTime(
+          this.raceTime
+        )}</span></div>
+      `;
+
+      this.resultsList.classList.remove("hidden");
+      this.startBtn.textContent = "Try Again";
       this.overlay.classList.remove("hidden");
     }
 
@@ -204,7 +233,9 @@
 
       global.Boat.resolvePairCollisions(this.boats);
 
-      if (this.player.finished) {
+      if (this.player.lives <= 0) {
+        this._gameOver();
+      } else if (this.player.finished) {
         this._finishRace();
       }
     }
@@ -242,46 +273,64 @@
       const standings = this._getStandings();
       const pos = standings.findIndex((b) => b.isPlayer) + 1;
 
-      // Top-left panel: Position & Lap
-      this._drawHudCard(ctx, 16, 14, 210, 56);
+      // 1. Top-left panel: Position, Lap & Remaining Lives
+      this._drawHudCard(ctx, 16, 14, 248, 56);
       ctx.fillStyle = "#93c5fd";
       ctx.font = "600 11px system-ui, sans-serif";
-      ctx.fillText("POSITION", 30, 33);
-      ctx.fillText("LAP", 132, 33);
+      ctx.fillText("POS", 28, 33);
+      ctx.fillText("LAP", 102, 33);
+      ctx.fillText("LIVES", 164, 33);
 
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "800 22px system-ui, sans-serif";
-      ctx.fillText(`${ordinal(pos)}`, 30, 58);
+      ctx.font = "800 20px system-ui, sans-serif";
+      const posLabel = ordinal(pos);
+      ctx.fillText(posLabel, 28, 57);
+      const posWidth = ctx.measureText(posLabel).width;
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "600 14px system-ui, sans-serif";
-      ctx.fillText(`/ ${this.boats.length}`, 74, 58);
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.fillText(`/${this.boats.length}`, 28 + posWidth + 2, 57);
 
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "800 22px system-ui, sans-serif";
-      ctx.fillText(`${this.player.lap}`, 132, 58);
+      ctx.font = "800 20px system-ui, sans-serif";
+      const lapLabel = `${this.player.lap}`;
+      ctx.fillText(lapLabel, 102, 57);
+      const lapWidth = ctx.measureText(lapLabel).width;
       ctx.fillStyle = "#94a3b8";
-      ctx.font = "600 14px system-ui, sans-serif";
-      ctx.fillText(`/ ${TOTAL_LAPS}`, 152, 58);
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.fillText(`/${TOTAL_LAPS}`, 102 + lapWidth + 2, 57);
 
-      // Top-right panel: Time, Speed & Boost meter
-      this._drawHudCard(ctx, this.canvas.width - 286, 14, 270, 56);
-      const rx = this.canvas.width - 272;
+      // Visual heart icons for remaining lives
+      for (let i = 0; i < this.player.maxLives; i++) {
+        const alive = i < this.player.lives;
+        this._drawHeartIcon(
+          ctx,
+          172 + i * 24,
+          49,
+          8,
+          alive ? "#ef4444" : "rgba(148, 163, 184, 0.25)",
+          alive ? "#fecaca" : "rgba(148, 163, 184, 0.35)"
+        );
+      }
+
+      // 2. Top-right panel: Timer, Speed & Boost meter
+      this._drawHudCard(ctx, this.canvas.width - 294, 14, 278, 56);
+      const rx = this.canvas.width - 280;
 
       ctx.fillStyle = "#93c5fd";
       ctx.font = "600 11px system-ui, sans-serif";
-      ctx.fillText("TIME", rx, 33);
-      ctx.fillText("SPEED", rx + 92, 33);
-      ctx.fillText("BOOST", rx + 174, 33);
+      ctx.fillText("TIMER", rx, 33);
+      ctx.fillText("SPEED", rx + 94, 33);
+      ctx.fillText("BOOST", rx + 176, 33);
 
       ctx.fillStyle = "#f8fafc";
       ctx.font = "700 18px system-ui, sans-serif";
       ctx.fillText(formatTime(this.raceTime), rx, 56);
-      ctx.fillText(`${this.player.getSpeedKnots()} kt`, rx + 92, 56);
+      ctx.fillText(`${this.player.getSpeedKnots()} kt`, rx + 94, 56);
 
       // Boost progress bar
-      const barX = rx + 174;
+      const barX = rx + 176;
       const barY = 42;
-      const barW = 80;
+      const barW = 78;
       const barH = 12;
       ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
       this._roundRect(ctx, barX, barY, barW, barH, 6);
@@ -297,34 +346,101 @@
         ctx.fill();
       }
 
-      // Top-center current zone alert pill when riding rapids, cross-currents, or eddies
-      if (this.state === "racing" && this.player.activeCurrentLabel) {
-        const label = `CURRENT: ${this.player.activeCurrentLabel}`;
-        const pillW = 204;
-        const pillH = 30;
-        const pillX = (this.canvas.width - pillW) / 2;
-        const pillY = 16;
+      // 3. Bottom-left panel: Score & Distance
+      this._drawHudCard(ctx, 16, this.canvas.height - 70, 248, 56);
+      ctx.fillStyle = "#93c5fd";
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.fillText("SCORE", 30, this.canvas.height - 51);
+      ctx.fillText("DISTANCE", 140, this.canvas.height - 51);
 
-        ctx.save();
-        ctx.fillStyle = "rgba(8, 47, 73, 0.85)";
-        ctx.strokeStyle =
-          this.player.activeCurrentType === "rapid"
-            ? "rgba(103, 232, 249, 0.75)"
-            : this.player.activeCurrentType === "cross"
-            ? "rgba(253, 224, 71, 0.75)"
-            : "rgba(56, 189, 248, 0.75)";
-        ctx.lineWidth = 1.5;
-        this._roundRect(ctx, pillX, pillY, pillW, pillH, 15);
-        ctx.fill();
-        ctx.stroke();
+      ctx.fillStyle = "#fde047";
+      ctx.font = "800 19px system-ui, sans-serif";
+      ctx.fillText(
+        this.player.getScore().toLocaleString(),
+        30,
+        this.canvas.height - 27
+      );
 
-        ctx.fillStyle = "#e0f2fe";
-        ctx.font = "700 11px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, this.canvas.width / 2, pillY + pillH / 2 + 0.5);
-        ctx.restore();
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "800 19px system-ui, sans-serif";
+      ctx.fillText(
+        `${this.player.getDistanceMeters().toLocaleString()} m`,
+        140,
+        this.canvas.height - 27
+      );
+
+      // 4. Top-center alert pill (damage flash or active current zone)
+      if (this.state === "racing") {
+        let pillLabel = null;
+        let pillStroke = "rgba(56, 189, 248, 0.75)";
+        let pillBg = "rgba(8, 47, 73, 0.85)";
+
+        if (this.player.invulnTimer > 0.75) {
+          pillLabel = "HAZARD HIT! -1 LIFE";
+          pillStroke = "rgba(248, 113, 113, 0.9)";
+          pillBg = "rgba(69, 10, 10, 0.86)";
+        } else if (this.player.activeCurrentLabel) {
+          pillLabel = `CURRENT: ${this.player.activeCurrentLabel}`;
+          pillStroke =
+            this.player.activeCurrentType === "rapid"
+              ? "rgba(103, 232, 249, 0.75)"
+              : this.player.activeCurrentType === "cross"
+              ? "rgba(253, 224, 71, 0.75)"
+              : "rgba(56, 189, 248, 0.75)";
+        }
+
+        if (pillLabel) {
+          const pillW = 208;
+          const pillH = 30;
+          const pillX = (this.canvas.width - pillW) / 2;
+          const pillY = 16;
+
+          ctx.save();
+          ctx.fillStyle = pillBg;
+          ctx.strokeStyle = pillStroke;
+          ctx.lineWidth = 1.5;
+          this._roundRect(ctx, pillX, pillY, pillW, pillH, 15);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#e0f2fe";
+          ctx.font = "700 11px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(pillLabel, this.canvas.width / 2, pillY + pillH / 2 + 0.5);
+          ctx.restore();
+        }
       }
+    }
+
+    _drawHeartIcon(ctx, cx, cy, size, fill, stroke) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, size * 0.65);
+      ctx.bezierCurveTo(
+        -size * 1.15,
+        -size * 0.1,
+        -size * 0.85,
+        -size * 0.95,
+        0,
+        -size * 0.35
+      );
+      ctx.bezierCurveTo(
+        size * 0.85,
+        -size * 0.95,
+        size * 1.15,
+        -size * 0.1,
+        0,
+        size * 0.65
+      );
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
 
     _drawHudCard(ctx, x, y, w, h) {
