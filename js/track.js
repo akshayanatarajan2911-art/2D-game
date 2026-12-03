@@ -259,7 +259,9 @@
           p1x: s.x,
           p1y: s.y,
           p2x: s.x,
-          p2y: s.y
+          p2y: s.y,
+          hitbox: null,
+          boundingRadius: halfSpan + 10
         };
       });
     }
@@ -280,6 +282,13 @@
           g.p1y = g.y;
           g.p2x = g.x + g.halfSpan;
           g.p2y = g.y;
+          g.hitbox = global.Collision.createBoxPolygon(
+            g.x,
+            g.y,
+            g.halfSpan + g.radius,
+            g.radius,
+            0
+          );
         } else {
           g.x = g.baseX;
           g.y = g.baseY + offset;
@@ -289,6 +298,13 @@
           g.p1y = g.y - g.halfSpan;
           g.p2x = g.x;
           g.p2y = g.y + g.halfSpan;
+          g.hitbox = global.Collision.createBoxPolygon(
+            g.x,
+            g.y,
+            g.halfSpan + g.radius,
+            g.radius,
+            Math.PI / 2
+          );
         }
       }
 
@@ -309,6 +325,13 @@
         ob.p1y = ob.y - sin * ob.halfSpan;
         ob.p2x = ob.x + cos * ob.halfSpan;
         ob.p2y = ob.y + sin * ob.halfSpan;
+        ob.hitbox = global.Collision.createBoxPolygon(
+          ob.x,
+          ob.y,
+          ob.halfSpan,
+          ob.radius,
+          swayAngle
+        );
       }
     }
 
@@ -336,15 +359,20 @@
         const baseAngle = s.angle + (spec.tilt || 0);
         const halfSpan = spec.halfSpan || 0;
 
-        // Precompute jagged rock polygon vertices
+        // Precompute jagged rock polygon vertices (local + world)
         let poly = null;
+        let worldPoly = null;
         if (spec.kind === "rock") {
           const pts = 7;
           poly = [];
+          worldPoly = [];
           for (let p = 0; p < pts; p++) {
             const a = (p / pts) * Math.PI * 2 + spec.phase;
             const r = spec.radius * (0.82 + ((p * 37 + idx * 13) % 5) * 0.065);
-            poly.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+            const lx = Math.cos(a) * r;
+            const ly = Math.sin(a) * r;
+            poly.push({ x: lx, y: ly });
+            worldPoly.push({ x: baseX + lx, y: baseY + ly });
           }
         }
 
@@ -365,6 +393,7 @@
           angle: baseAngle,
           halfSpan,
           radius: spec.radius,
+          boundingRadius: halfSpan + spec.radius + 3,
           bobSpeed: spec.kind === "log" ? 1.5 : 1.8,
           bobAmp: spec.kind === "log" ? 4.5 : 2.5,
           phase: spec.phase,
@@ -372,7 +401,9 @@
           p1y: baseY,
           p2x: baseX,
           p2y: baseY,
-          poly
+          poly,
+          worldPoly,
+          hitbox: null
         };
       });
     }

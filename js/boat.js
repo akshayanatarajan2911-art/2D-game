@@ -1,6 +1,17 @@
 (function (global) {
   "use strict";
 
+  const HULL_LOCAL_POLYGON = [
+    { x: 21, y: 0 },
+    { x: 11, y: 7.5 },
+    { x: -1, y: 10 },
+    { x: -15.5, y: 9 },
+    { x: -19.5, y: 0 },
+    { x: -15.5, y: -9 },
+    { x: -1, y: -10 },
+    { x: 11, y: -7.5 }
+  ];
+
   class Boat {
     constructor(options) {
       this.id = options.id;
@@ -18,6 +29,8 @@
       this.vx = 0;
       this.vy = 0;
       this.radius = 14;
+      this.boundingRadius = 21.5;
+      this.collisionAngularVel = 0;
 
       // Smooth control & dynamic hull pose
       this.currentThrottle = 0;
@@ -123,7 +136,10 @@
       while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
       const currentYawRate = angleDiff * current.yawStrength + current.angularVel;
 
-      this.angle += (this.currentSteer * turnRate + currentYawRate) * dt;
+      this.angle +=
+        (this.currentSteer * turnRate + currentYawRate + this.collisionAngularVel) *
+        dt;
+      this.collisionAngularVel *= Math.exp(-8.5 * dt);
 
       // Decompose water-relative velocity into forward & lateral components for hydro-drift
       const nfx = Math.cos(this.angle);
@@ -224,132 +240,152 @@
       return { throttle, steer, boost };
     }
 
-    _handleTrackInteractions(track) {
-      // Riverbank containment using nearest centerline sample
-      const nearest = track.getNearestSample(this.x, this.y);
-      const maxOffset = track.halfWidth - this.radius;
+    getHullPolygon() {
+      return global.Collision.transformPolygon(
+        HULL_LOCAL_POLYGON,
+        this.x,
+        this.y,
+        this.angle
+      );
+    }
 
-      if (Math.abs(nearest.signedOffset) > maxOffset) {
-        const sign = Math.sign(nearest.signedOffset);
-        const clampedOffset = sign * maxOffset;
-        this.x = nearest.sample.x + nearest.sample.nx * clampedOffset;
-        this.y = nearest.sample.y + nearest.sample.ny * clampedOffset;
+    _spawnImpactSplash(cx, cy, nx, ny, impactSpeed) {
+      if (this.sprays.length > 120) return;
+      const count = Math.min(6, 2 + Math.floor(impactSpeed / 55));
+      for (let i = 0; i < count; i++) {
+        const spread = (Math.random() - 0.5) * 1.4;
+        const speed = 28 + Math.random() * Math.min(70, impactSpeed * 0.45);
+        const dirX = nx * Math.cos(spread) - ny * Math.sin(spread);
+        const dirY = nx * Math.sin(spread) + ny * Math.cos(spread);
+        this.sprays.push({
+          x: cx + (Math.random() - 0.5) * 4,
+          y: cy + (Math.random() - 0.5) * 4,
+          vx: dirX * speed,
+          vy: dirY * speed,
+          r: 1.4 + Math.random() * 1.5,
+          life: 0.22 + Math.random() * 0.16,
+          maxLife: 0.38
+        });
+      }
+    }
 
-        // Dampen outward velocity and apply mild bank friction
-        const vn = this.vx * nearest.sample.nx + this.vy * nearest.sample.ny;
-        if (vn * sign > 0) {
-          this.vx -= nearest.sample.nx * vn * 1.25;
-          this.vy -= nearest.sample.ny * vn * 1.25;
+    _applySpriteHit(mtv, ovx, ovy, restitution, damp) {
+      this.x += mtv.nx * mtv.depth;
+      this.y += mtv.ny * mtv.depth;
+
+      const rvx = this.vx - ovx;
+      const rvy = this.vy - ovy;
+      const vn = rvx * mtv.nx + rvy * mtv.ny;
+      if (vn < 0) {
+        this.vx -= mtv.nx * vn * restitution;
+        this.vy -= mtv.ny * vn * restitution;
+        this.vx *= damp;
+        this.vy *= damp;
+
+        const armX = mtv.contactX - this.x;
+        const armY = mtv.contactY - this.y;
+        const torque = (armX * mtv.ny - armY * mtv.nx) * (-vn * 0.0024);
+        this.collisionAngularVel = Math.max(
+          -2.2,
+          Math.min(2.2, this.collisionAngularVel + torque)
+        );
+
+        if (-vn > 38) {
+          this._spawnImpactSplash(mtv.contactX, mtv.contactY, mtv.nx, mtv.ny, -vn);
         }
-        this.vx *= 0.88;
-        this.vy *= 0.88;
+      }
+    }
+
+    _handleTrackInteractions(track) {
+      const Col = global.Collision;
+
+      // 1. Sprite-hull vs riverbank boundary collision (checks all 8 hull vertices)
+      let hull = this.getHullPolygon();
+      let deepestBank = null;
+      let maxBankPen = 0;
+
+      for (let i = 0; i < hull.length; i++) {
+        const v = hull[i];
+        const n = track.getNearestSample(v.x, v.y);
+        const pen = Math.abs(n.signedOffset) - track.halfWidth;
+        if (pen > maxBankPen) {
+          maxBankPen = pen;
+          const sign = Math.sign(n.signedOffset) || 1;
+          deepestBank = {
+            nx: -n.sample.nx * sign,
+            ny: -n.sample.ny * sign,
+            depth: pen,
+            contactX: v.x,
+            contactY: v.y
+          };
+        }
       }
 
-      // Boost pads
+      if (deepestBank) {
+        this._applySpriteHit(deepestBank, 0, 0, 1.25, 0.9);
+        hull = this.getHullPolygon();
+      }
+
+      // 2. Boost pads (checked against hull center/bow)
       for (let i = 0; i < track.boostPads.length; i++) {
         const pad = track.boostPads[i];
-        const d = Math.hypot(this.x - pad.x, this.y - pad.y);
-        if (d < pad.radius + this.radius * 0.6) {
+        if (Col.polygonVsCircle(hull, pad.x, pad.y, pad.radius)) {
           this.padBoostTimer = 1.05;
           this.boost = Math.min(100, this.boost + 25);
         }
       }
 
-      // Buoy collisions
+      // 3. Buoy sprite collisions (hull polygon vs circular buoy)
       for (let i = 0; i < track.buoys.length; i++) {
         const b = track.buoys[i];
-        this._resolveCircleCollision(b.x, b.y, b.radius, 1.5, 0.82);
+        const maxDist = this.boundingRadius + b.radius;
+        const dx = this.x - b.x;
+        const dy = this.y - b.y;
+        if (dx * dx + dy * dy > maxDist * maxDist) continue;
+
+        const mtv = Col.polygonVsCircle(hull, b.x, b.y, b.radius);
+        if (mtv) {
+          this._applySpriteHit(mtv, 0, 0, 1.45, 0.84);
+          hull = this.getHullPolygon();
+        }
       }
 
-      // Moving gate capsule collisions
+      // 4. Moving gate sprite collisions (hull polygon vs gate boom OBB)
       for (let i = 0; i < track.movingGates.length; i++) {
         const g = track.movingGates[i];
-        this._resolveSegmentCollision(
-          g.p1x,
-          g.p1y,
-          g.p2x,
-          g.p2y,
-          g.radius,
-          g.vx,
-          g.vy,
-          1.45,
-          0.84
-        );
+        const maxDist = this.boundingRadius + g.boundingRadius;
+        const dx = this.x - g.x;
+        const dy = this.y - g.y;
+        if (dx * dx + dy * dy > maxDist * maxDist || !g.hitbox) continue;
+
+        const mtv = Col.polygonVsPolygon(hull, g.hitbox);
+        if (mtv) {
+          this._applySpriteHit(mtv, g.vx, g.vy, 1.45, 0.85);
+          hull = this.getHullPolygon();
+        }
       }
 
-      // Floating obstacle collisions (wooden logs, rocks, barriers)
+      // 5. Floating obstacle sprite collisions (logs, jagged rocks, barriers)
       for (let i = 0; i < track.obstacles.length; i++) {
         const ob = track.obstacles[i];
-        if (ob.kind === "rock") {
-          this._resolveCircleCollision(ob.x, ob.y, ob.radius, 1.5, 0.78);
-        } else {
-          this._resolveSegmentCollision(
-            ob.p1x,
-            ob.p1y,
-            ob.p2x,
-            ob.p2y,
-            ob.radius,
+        const maxDist = this.boundingRadius + ob.boundingRadius;
+        const dx = this.x - ob.x;
+        const dy = this.y - ob.y;
+        if (dx * dx + dy * dy > maxDist * maxDist) continue;
+
+        const targetPoly = ob.kind === "rock" ? ob.worldPoly : ob.hitbox;
+        if (!targetPoly) continue;
+
+        const mtv = Col.polygonVsPolygon(hull, targetPoly);
+        if (mtv) {
+          this._applySpriteHit(
+            mtv,
             0,
             0,
-            1.4,
-            0.82
+            ob.kind === "rock" ? 1.5 : 1.4,
+            ob.kind === "rock" ? 0.8 : 0.84
           );
-        }
-      }
-    }
-
-    _resolveCircleCollision(cx, cy, radius, restitution, damp) {
-      const dx = this.x - cx;
-      const dy = this.y - cy;
-      const dist = Math.hypot(dx, dy);
-      const minDist = this.radius + radius;
-      if (dist < minDist && dist > 0.001) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const overlap = minDist - dist;
-        this.x += nx * overlap;
-        this.y += ny * overlap;
-
-        const vn = this.vx * nx + this.vy * ny;
-        if (vn < 0) {
-          this.vx -= nx * vn * restitution;
-          this.vy -= ny * vn * restitution;
-          this.vx *= damp;
-          this.vy *= damp;
-        }
-      }
-    }
-
-    _resolveSegmentCollision(p1x, p1y, p2x, p2y, radius, ovx, ovy, restitution, damp) {
-      const abx = p2x - p1x;
-      const aby = p2y - p1y;
-      const abLenSq = abx * abx + aby * aby || 1;
-      const t = Math.max(
-        0,
-        Math.min(1, ((this.x - p1x) * abx + (this.y - p1y) * aby) / abLenSq)
-      );
-      const cx = p1x + abx * t;
-      const cy = p1y + aby * t;
-      const dx = this.x - cx;
-      const dy = this.y - cy;
-      const dist = Math.hypot(dx, dy);
-      const minDist = this.radius + radius;
-
-      if (dist < minDist && dist > 0.001) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const overlap = minDist - dist;
-        this.x += nx * overlap;
-        this.y += ny * overlap;
-
-        const rvx = this.vx - ovx;
-        const rvy = this.vy - ovy;
-        const vn = rvx * nx + rvy * ny;
-        if (vn < 0) {
-          this.vx -= nx * vn * restitution;
-          this.vy -= ny * vn * restitution;
-          this.vx *= damp;
-          this.vy *= damp;
+          hull = this.getHullPolygon();
         }
       }
     }
@@ -763,32 +799,45 @@
   }
 
   Boat.resolvePairCollisions = function (boats) {
+    const Col = global.Collision;
     for (let i = 0; i < boats.length; i++) {
       for (let j = i + 1; j < boats.length; j++) {
         const a = boats[i];
         const b = boats[j];
         const dx = b.x - a.x;
         const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = a.radius + b.radius;
-        if (dist < minDist && dist > 0.001) {
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const overlap = (minDist - dist) * 0.5;
-          a.x -= nx * overlap;
-          a.y -= ny * overlap;
-          b.x += nx * overlap;
-          b.y += ny * overlap;
+        const maxDist = a.boundingRadius + b.boundingRadius;
+        if (dx * dx + dy * dy > maxDist * maxDist) continue;
 
-          const rvx = b.vx - a.vx;
-          const rvy = b.vy - a.vy;
-          const relNormal = rvx * nx + rvy * ny;
-          if (relNormal < 0) {
-            const impulse = -relNormal * 0.8;
-            a.vx -= nx * impulse;
-            a.vy -= ny * impulse;
-            b.vx += nx * impulse;
-            b.vy += ny * impulse;
+        const hullA = a.getHullPolygon();
+        const hullB = b.getHullPolygon();
+        const mtv = Col.polygonVsPolygon(hullA, hullB);
+        if (!mtv) continue;
+
+        const halfDepth = mtv.depth * 0.5;
+        a.x += mtv.nx * halfDepth;
+        a.y += mtv.ny * halfDepth;
+        b.x -= mtv.nx * halfDepth;
+        b.y -= mtv.ny * halfDepth;
+
+        const rvx = a.vx - b.vx;
+        const rvy = a.vy - b.vy;
+        const relNormal = rvx * mtv.nx + rvy * mtv.ny;
+        if (relNormal < 0) {
+          const impulse = -relNormal * 0.8;
+          a.vx += mtv.nx * impulse;
+          a.vy += mtv.ny * impulse;
+          b.vx -= mtv.nx * impulse;
+          b.vy -= mtv.ny * impulse;
+
+          if (-relNormal > 38) {
+            a._spawnImpactSplash(
+              mtv.contactX,
+              mtv.contactY,
+              mtv.nx,
+              mtv.ny,
+              -relNormal
+            );
           }
         }
       }
