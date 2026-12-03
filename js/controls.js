@@ -27,6 +27,8 @@
       this.onToggleSfx = callbacks.onToggleSfx || null;
       this.activeCodes = new Set();
       this.activeKeys = new Set();
+      this.touchPointers = new Map();
+      this.touchButtons = new Map();
       this.keyBadges = {};
       this._bindEvents();
     }
@@ -34,6 +36,37 @@
     registerBadges(badgeMap) {
       this.keyBadges = badgeMap || {};
       this._syncBadges();
+    }
+
+    registerTouchButtons(buttons, onTouchUsed) {
+      this.touchButtons.clear();
+      Array.from(buttons || []).forEach((btn) => {
+        const action = btn.dataset.touchAction;
+        if (!action) return;
+        this.touchButtons.set(action, btn);
+
+        const release = (e) => {
+          if (this.touchPointers.has(e.pointerId)) {
+            this.touchPointers.delete(e.pointerId);
+            this._syncBadges();
+          }
+        };
+
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          if (onTouchUsed) onTouchUsed();
+          this.touchPointers.set(e.pointerId, action);
+          try {
+            btn.setPointerCapture(e.pointerId);
+          } catch (_) {}
+          this._syncBadges();
+        });
+
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointercancel", release);
+        btn.addEventListener("lostpointercapture", release);
+        btn.addEventListener("contextmenu", (e) => e.preventDefault());
+      });
     }
 
     _bindEvents() {
@@ -81,14 +114,17 @@
     clear() {
       this.activeCodes.clear();
       this.activeKeys.clear();
+      this.touchPointers.clear();
       this._syncBadges();
     }
 
     getState() {
       const state = {};
+      const activeTouchActions = new Set(this.touchPointers.values());
       Object.keys(ACTION_BINDINGS).forEach((action) => {
         const binding = ACTION_BINDINGS[action];
         state[action] =
+          activeTouchActions.has(action) ||
           binding.codes.some((code) => this.activeCodes.has(code)) ||
           binding.keys.some((key) => this.activeKeys.has(key));
       });
@@ -102,6 +138,11 @@
         if (el) {
           el.classList.toggle("active", Boolean(state[action]));
         }
+      });
+
+      const activeTouchActions = new Set(this.touchPointers.values());
+      this.touchButtons.forEach((btn, action) => {
+        btn.classList.toggle("active", activeTouchActions.has(action));
       });
     }
   }

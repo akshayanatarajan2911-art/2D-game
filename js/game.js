@@ -128,6 +128,11 @@
       this.menuPresetPill = document.getElementById("menuPresetPill");
       this.startBtn = document.getElementById("startBtn");
       this.pauseBtn = document.getElementById("pauseBtn");
+      this.touchControls = document.getElementById("touchControls");
+      this.touchButtons = Array.from(document.querySelectorAll(".touch-btn"));
+      this.hasTouch = Boolean(
+        window.matchMedia && window.matchMedia("(pointer: coarse)").matches
+      );
       this.resumeBtn = document.getElementById("resumeBtn");
       this.pauseRestartBtn = document.getElementById("pauseRestartBtn");
       this.pauseInstrBtn = document.getElementById("pauseInstrBtn");
@@ -229,8 +234,17 @@
         boost: document.querySelector('[data-control="boost"]')
       });
 
+      this.controls.registerTouchButtons(this.touchButtons, () => {
+        this.audio.unlock();
+        if (!this.hasTouch) {
+          this.hasTouch = true;
+          this._syncTouchControls();
+        }
+      });
+
       this._bindEvents();
       this.setDifficulty("medium");
+      this._syncTouchControls();
     }
 
     _bindEvents() {
@@ -239,6 +253,17 @@
       };
       window.addEventListener("pointerdown", unlockOnce, { once: true });
       window.addEventListener("keydown", unlockOnce, { once: true });
+      window.addEventListener(
+        "touchstart",
+        () => {
+          this.audio.unlock();
+          if (!this.hasTouch) {
+            this.hasTouch = true;
+            this._syncTouchControls();
+          }
+        },
+        { once: true, passive: true }
+      );
 
       this.startBtn.addEventListener("click", () => {
         this.startRace();
@@ -464,7 +489,16 @@
       return true;
     }
 
+    _syncTouchControls() {
+      if (!this.touchControls) return;
+      const show =
+        this.hasTouch &&
+        (this.state === "racing" || this.state === "countdown");
+      this.touchControls.classList.toggle("hidden", !show);
+    }
+
     _syncPauseButton() {
+      this._syncTouchControls();
       if (!this.pauseBtn) return;
       const show =
         this.state === "racing" ||

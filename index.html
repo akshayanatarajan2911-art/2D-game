@@ -3,7 +3,8 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>2D Boat Racing</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -232,6 +233,21 @@
                 <button id="victoryMainBtn" class="secondary-btn" type="button">Main Menu</button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- On-Screen Touch Controls for Mobile & Tablet -->
+      <div id="touchControls" class="touch-controls hidden" aria-label="Touch controls">
+        <div class="touch-group touch-steer">
+          <button class="touch-btn" type="button" data-touch-action="left" aria-label="Steer Left">◀</button>
+          <button class="touch-btn" type="button" data-touch-action="right" aria-label="Steer Right">▶</button>
+        </div>
+        <div class="touch-group touch-drive">
+          <button class="touch-btn touch-boost" type="button" data-touch-action="boost" aria-label="Boost">⚡</button>
+          <div class="touch-pedals">
+            <button class="touch-btn touch-up" type="button" data-touch-action="up" aria-label="Forward">▲</button>
+            <button class="touch-btn touch-down" type="button" data-touch-action="down" aria-label="Reverse">▼</button>
           </div>
         </div>
       </div>
