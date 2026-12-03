@@ -74,6 +74,7 @@
       this.combo = 0;
       this.gatesPassed = 0;
       this.checkpointsCompleted = 0;
+      this.checkpointTimes = [];
       this.scoreEvents = [];
 
       // Active river current telemetry
@@ -89,6 +90,8 @@
       this.passedGateIdsThisLap = new Set();
       this.hitGateIdsThisLap = new Set();
       this.totalProgress = 0;
+      this.raceProgressRatio = 0;
+      this.wrongWay = false;
 
       // Wake trail & spray particles
       this.wakes = [];
@@ -554,13 +557,14 @@
             this.nextCheckpointIdx += 1;
             if (this.isPlayer) {
               this.checkpointsCompleted += 1;
+              this.checkpointTimes.push(raceTime);
               this.combo = Math.min(5, this.combo + 1);
               const pts = 150 + (this.combo - 1) * 25;
               this.score += pts;
               this.scoreEvents.push({
                 x: this.x,
                 y: this.y - 26,
-                text: `+${pts} ${cp.label}`,
+                text: `+${pts} CP ${cp.index + 1}/${track.checkpoints.length}`,
                 color: "#fde047"
               });
             }
@@ -607,9 +611,18 @@
 
       this.lastSampleIdx = currIdx;
 
-      // Compute continuous progress score for live race standings
+      // Wrong-way check against river circuit tangent
+      const alongTrackVel =
+        this.vx * nearest.sample.tx + this.vy * nearest.sample.ty;
+      this.wrongWay =
+        !this.finished &&
+        Math.hypot(this.vx, this.vy) > 55 &&
+        alongTrackVel < -35;
+
+      // Compute continuous progress score & 0..1 completion ratio
       if (this.finished) {
         this.totalProgress = totalLaps * total + 10000 - (this.finishTime || 0);
+        this.raceProgressRatio = 1;
       } else {
         // Handle pre-start grid behind finish line on lap 1
         let effectiveRel = rel;
@@ -617,6 +630,10 @@
           effectiveRel = rel - total;
         }
         this.totalProgress = (this.lap - 1) * total + effectiveRel;
+        this.raceProgressRatio = Math.max(
+          0,
+          Math.min(1, this.totalProgress / (totalLaps * total))
+        );
       }
     }
 
@@ -730,6 +747,10 @@
 
     getScore() {
       return Math.floor(this.score);
+    }
+
+    getRaceProgressPercent() {
+      return Math.round(this.raceProgressRatio * 100);
     }
 
     drawWake(ctx) {

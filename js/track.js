@@ -142,7 +142,7 @@
 
     _buildCheckpoints() {
       const total = this.samples.length;
-      const offsets = [44, 133, 169];
+      const offsets = [36, 64, 94, 132, 169, 211];
       return offsets.map((relOffset, idx) => {
         const sampleIdx = (this.finishIndex + relOffset) % total;
         const s = this.samples[sampleIdx];
@@ -162,11 +162,12 @@
     }
 
     _isInHudZone(x, y) {
-      // Keep top-left, top-right, and bottom-left HUD corners uncluttered
+      // Keep all four HUD corners uncluttered
       const inTopLeftHud = x < 278 && y < 85;
       const inTopRightHud = x > this.width - 310 && y < 85;
       const inBottomLeftHud = x < 264 && y > this.height - 84;
-      return inTopLeftHud || inTopRightHud || inBottomLeftHud;
+      const inBottomRightHud = x > this.width - 310 && y > this.height - 84;
+      return inTopLeftHud || inTopRightHud || inBottomLeftHud || inBottomRightHud;
     }
 
     _isNearFinishVenue(x, y) {

@@ -404,13 +404,73 @@
         this.canvas.height - 27
       );
 
-      // 4. Top-center alert pill (damage flash or active current zone)
+      // 4. Bottom-right panel: Checkpoint & Race Progress tracker
+      const cpTotal = this.track.checkpoints.length;
+      const cpDone = this.player.nextCheckpointIdx;
+      const pct = this.player.getRaceProgressPercent();
+      const prX = this.canvas.width - 294;
+      const prY = this.canvas.height - 70;
+      this._drawHudCard(ctx, prX, prY, 278, 56);
+
+      ctx.fillStyle = "#93c5fd";
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.fillText(`CHECKPOINTS  ${cpDone}/${cpTotal}`, prX + 14, prY + 19);
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "800 11px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(`${pct}%`, prX + 264, prY + 19);
+      ctx.textAlign = "left";
+
+      // 6 segmented checkpoint progress nodes
+      const segGap = 6;
+      const segW = (250 - segGap * (cpTotal - 1)) / cpTotal;
+      for (let i = 0; i < cpTotal; i++) {
+        const sx = prX + 14 + i * (segW + segGap);
+        const sy = prY + 27;
+        const completed = i < cpDone;
+        const isNext = i === cpDone;
+
+        ctx.fillStyle = completed
+          ? "#22c55e"
+          : isNext
+          ? "#facc15"
+          : "rgba(255, 255, 255, 0.14)";
+        this._roundRect(ctx, sx, sy, segW, 8, 4);
+        ctx.fill();
+      }
+
+      // Overall race progress fill bar
+      const raceBarX = prX + 14;
+      const raceBarY = prY + 41;
+      const raceBarW = 250;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+      this._roundRect(ctx, raceBarX, raceBarY, raceBarW, 6, 3);
+      ctx.fill();
+
+      if (this.player.raceProgressRatio > 0) {
+        ctx.fillStyle = "#38bdf8";
+        this._roundRect(
+          ctx,
+          raceBarX,
+          raceBarY,
+          Math.max(6, raceBarW * this.player.raceProgressRatio),
+          6,
+          3
+        );
+        ctx.fill();
+      }
+
+      // 5. Top-center alert pill (wrong way, damage flash, or active current zone)
       if (this.state === "racing") {
         let pillLabel = null;
         let pillStroke = "rgba(56, 189, 248, 0.75)";
         let pillBg = "rgba(8, 47, 73, 0.85)";
 
-        if (this.player.invulnTimer > 0.75) {
+        if (this.player.wrongWay) {
+          pillLabel = "WRONG WAY! TURN AROUND";
+          pillStroke = "rgba(248, 113, 113, 0.95)";
+          pillBg = "rgba(127, 29, 29, 0.9)";
+        } else if (this.player.invulnTimer > 0.75) {
           pillLabel = "HAZARD HIT! -1 LIFE";
           pillStroke = "rgba(248, 113, 113, 0.9)";
           pillBg = "rgba(69, 10, 10, 0.86)";
