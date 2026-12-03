@@ -74,6 +74,7 @@
       this.samples = this._buildSamples();
       this.finishIndex = this._findFinishIndex();
       this.boostPads = this._buildBoostPads();
+      this.currentZones = this._buildCurrentZones();
       this.buoys = this._buildBuoys();
       this.trees = this._buildTrees();
       this.rocks = this._buildRocks();
@@ -163,6 +164,63 @@
           radius: 22
         };
       });
+    }
+
+    _buildCurrentZones() {
+      const total = this.samples.length;
+
+      // 1. Rapid Stream along bottom-right turn entry
+      const rapidStart = Math.floor(total * 0.09);
+      const rapidEnd = Math.floor(total * 0.21);
+
+      // 2. Diagonal Cross-Current sweeping across the S-bend exit
+      const crossIdx = Math.floor(total * 0.56);
+      const cs = this.samples[crossIdx];
+      const flowAngle = cs.angle + 1.02;
+
+      // 3. Swirling River Eddy on the wide left sweeper bend
+      const eddyIdx = Math.floor(total * 0.81);
+      const es = this.samples[eddyIdx];
+      const eddyOffset = -16;
+
+      return {
+        rapid: {
+          type: "rapid",
+          label: "RAPID STREAM",
+          startIdx: rapidStart,
+          endIdx: rapidEnd,
+          laneOffset: -6,
+          halfWidth: 34,
+          speed: 92
+        },
+        cross: {
+          type: "cross",
+          label: "CROSS-CURRENT",
+          x: cs.x,
+          y: cs.y,
+          angle: cs.angle,
+          tx: cs.tx,
+          ty: cs.ty,
+          nx: cs.nx,
+          ny: cs.ny,
+          halfLength: 52,
+          halfWidth: this.halfWidth - 4,
+          flowAngle,
+          vx: Math.cos(flowAngle) * 96,
+          vy: Math.sin(flowAngle) * 96,
+          yawStrength: 0.72
+        },
+        eddy: {
+          type: "eddy",
+          label: "RIVER EDDY",
+          x: es.x + es.nx * eddyOffset,
+          y: es.y + es.ny * eddyOffset,
+          radius: 46,
+          spin: 1, // clockwise swirl
+          swirlSpeed: 84,
+          angularVel: 1.05
+        }
+      };
     }
 
     _buildBuoys() {
@@ -713,6 +771,107 @@
       return { sample: best, dist, signedOffset };
     }
 
+    getCurrentAt(x, y, timeSec, nearestCache) {
+      const nearest = nearestCache || this.getNearestSample(x, y);
+      const s = nearest.sample;
+      const total = this.samples.length;
+
+      // Base ambient river current (faster in deep center, slower near banks)
+      const normLat = Math.min(1, Math.abs(nearest.signedOffset) / this.halfWidth);
+      const channelProfile = Math.max(0.25, 1 - normLat * normLat);
+      const pulse = 1 + 0.08 * Math.sin(timeSec * 1.8 + s.idx * 0.12);
+      const baseSpeed = 28 * channelProfile * pulse;
+
+      let vx = s.tx * baseSpeed;
+      let vy = s.ty * baseSpeed;
+      let angularVel = 0;
+      let yawAngle = s.angle;
+      let yawStrength = 0.08;
+      let zoneLabel = null;
+      let zoneType = "stream";
+
+      // 1. Rapid Stream influence
+      const rapid = this.currentZones.rapid;
+      if (s.idx >= rapid.startIdx && s.idx <= rapid.endIdx) {
+        const span = rapid.endIdx - rapid.startIdx;
+        const tLong = (s.idx - rapid.startIdx) / span;
+        const longFalloff = Math.sin(tLong * Math.PI);
+        const latDist = Math.abs(nearest.signedOffset - rapid.laneOffset);
+        if (latDist < rapid.halfWidth) {
+          const latFalloff = 1 - latDist / rapid.halfWidth;
+          const strength = longFalloff * Math.sqrt(latFalloff);
+          vx += s.tx * rapid.speed * strength;
+          vy += s.ty * rapid.speed * strength;
+          if (strength > 0.25) {
+            zoneLabel = rapid.label;
+            zoneType = rapid.type;
+          }
+        }
+      }
+
+      // 2. Diagonal Cross-Current influence
+      const cross = this.currentZones.cross;
+      const dxCross = x - cross.x;
+      const dyCross = y - cross.y;
+      const alongCross = dxCross * cross.tx + dyCross * cross.ty;
+      const acrossCross = dxCross * cross.nx + dyCross * cross.ny;
+      if (
+        Math.abs(alongCross) < cross.halfLength &&
+        Math.abs(acrossCross) < cross.halfWidth
+      ) {
+        const longFalloff = Math.cos(
+          (alongCross / cross.halfLength) * (Math.PI * 0.5)
+        );
+        const latFalloff = Math.cos(
+          (acrossCross / cross.halfWidth) * (Math.PI * 0.5)
+        );
+        const strength = longFalloff * Math.max(0.35, latFalloff);
+        vx += cross.vx * strength;
+        vy += cross.vy * strength;
+        yawAngle = cross.flowAngle;
+        yawStrength = cross.yawStrength * strength;
+        if (strength > 0.2) {
+          zoneLabel = cross.label;
+          zoneType = cross.type;
+        }
+      }
+
+      // 3. Swirling River Eddy influence
+      const eddy = this.currentZones.eddy;
+      const dxEddy = x - eddy.x;
+      const dyEddy = y - eddy.y;
+      const distEddy = Math.hypot(dxEddy, dyEddy);
+      if (distEddy < eddy.radius && distEddy > 0.5) {
+        const normR = distEddy / eddy.radius;
+        const swirlFalloff = Math.sin(normR * Math.PI);
+        const rx = dxEddy / distEddy;
+        const ry = dyEddy / distEddy;
+        // Tangential swirl + slight inward pull
+        const txEddy = -ry * eddy.spin;
+        const tyEddy = rx * eddy.spin;
+        vx += (txEddy * eddy.swirlSpeed - rx * 14) * swirlFalloff;
+        vy += (tyEddy * eddy.swirlSpeed - ry * 14) * swirlFalloff;
+        angularVel += eddy.spin * eddy.angularVel * swirlFalloff;
+        if (swirlFalloff > 0.25) {
+          zoneLabel = eddy.label;
+          zoneType = eddy.type;
+        }
+      }
+
+      // Guard wrap-around indexing just in case
+      void total;
+
+      return {
+        vx,
+        vy,
+        angularVel,
+        yawAngle,
+        yawStrength,
+        zoneLabel,
+        zoneType
+      };
+    }
+
     getStartGridPositions(count) {
       const total = this.samples.length;
       const slots = [];
@@ -884,6 +1043,9 @@
         ctx.stroke();
       }
 
+      // Special animated water current zones (rapids, cross-current, eddy)
+      this._drawCurrentZones(ctx, timeSec);
+
       // Subtle center current chevrons / flow line
       this._traceCenterline(ctx);
       ctx.setLineDash([12, 26]);
@@ -906,6 +1068,151 @@
         }
       }
 
+      ctx.restore();
+    }
+
+    _drawCurrentZones(ctx, timeSec) {
+      const { rapid, cross, eddy } = this.currentZones;
+
+      // 1. Rapid Stream: fast multi-lane streamlines & gliding chevrons
+      ctx.save();
+      ctx.beginPath();
+      for (let i = rapid.startIdx; i <= rapid.endIdx; i++) {
+        const s = this.samples[i];
+        const px = s.x + s.nx * rapid.laneOffset;
+        const py = s.y + s.ny * rapid.laneOffset;
+        if (i === rapid.startIdx) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+      ctx.lineWidth = rapid.halfWidth * 1.5;
+      ctx.lineCap = "round";
+      ctx.stroke();
+
+      // Animated fast white-cyan current streaks inside the rapid
+      const rapidLen = rapid.endIdx - rapid.startIdx;
+      [-14, 0, 14].forEach((laneShift, laneIdx) => {
+        const offset = rapid.laneOffset + laneShift;
+        for (let k = 0; k < 3; k++) {
+          const prog = ((timeSec * 0.85 + k / 3 + laneIdx * 0.14) % 1) * rapidLen;
+          const segStart = rapid.startIdx + prog;
+          ctx.beginPath();
+          for (let step = 0; step <= 4; step++) {
+            const idx = Math.min(rapid.endIdx, segStart + step * 1.1);
+            const s = this._sampleAt(idx);
+            const px = s.x + s.nx * offset;
+            const py = s.y + s.ny * offset;
+            if (step === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = "rgba(224, 242, 254, 0.55)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      });
+
+      // Downstream chevron markers in rapid
+      for (let c = 0; c < 4; c++) {
+        const prog = ((timeSec * 0.65 + c / 4) % 1) * (rapidLen - 2);
+        const idx = Math.floor(rapid.startIdx + prog);
+        const s = this.samples[idx];
+        const alpha = Math.sin(((idx - rapid.startIdx) / rapidLen) * Math.PI) * 0.65;
+        ctx.save();
+        ctx.translate(s.x + s.nx * rapid.laneOffset, s.y + s.ny * rapid.laneOffset);
+        ctx.rotate(s.angle);
+        ctx.strokeStyle = `rgba(165, 243, 252, ${alpha})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -7);
+        ctx.lineTo(4, 0);
+        ctx.lineTo(-5, 7);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 2. Diagonal Cross-Current: angled sweeping bands & drift arrows
+      ctx.save();
+      ctx.translate(cross.x, cross.y);
+      ctx.rotate(cross.angle);
+
+      // Soft feathered zone highlight inside river channel
+      const crossGrad = ctx.createLinearGradient(-cross.halfLength, 0, cross.halfLength, 0);
+      crossGrad.addColorStop(0, "rgba(34, 211, 238, 0)");
+      crossGrad.addColorStop(0.5, "rgba(34, 211, 238, 0.2)");
+      crossGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
+      ctx.fillStyle = crossGrad;
+      ctx.fillRect(-cross.halfLength, -cross.halfWidth + 4, cross.halfLength * 2, (cross.halfWidth - 4) * 2);
+
+      // Clip diagonal animated streaks inside the cross-current rectangle
+      ctx.beginPath();
+      ctx.rect(-cross.halfLength + 4, -cross.halfWidth + 6, (cross.halfLength - 4) * 2, (cross.halfWidth - 6) * 2);
+      ctx.clip();
+
+      ctx.rotate(cross.flowAngle - cross.angle);
+      const flowShift = (timeSec * 68) % 32;
+      for (let y = -75; y <= 75; y += 16) {
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.42)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([14, 18]);
+        ctx.lineDashOffset = -flowShift - y * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(-90, y);
+        ctx.lineTo(90, y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Animated directional arrows sweeping across
+      for (let row = -32; row <= 32; row += 32) {
+        const ax = ((timeSec * 56 + row * 1.5) % 100) - 50;
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.72)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(ax - 7, row - 4);
+        ctx.lineTo(ax + 1, row);
+        ctx.lineTo(ax - 7, row + 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 3. Swirling River Eddy: rotating spiral arms & foam specks
+      ctx.save();
+      ctx.translate(eddy.x, eddy.y);
+
+      const eddyGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, eddy.radius);
+      eddyGrad.addColorStop(0, "rgba(8, 51, 68, 0.45)");
+      eddyGrad.addColorStop(0.55, "rgba(34, 211, 238, 0.2)");
+      eddyGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
+      ctx.fillStyle = eddyGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, eddy.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(timeSec * 2.4 * eddy.spin);
+      for (let arm = 0; arm < 4; arm++) {
+        ctx.save();
+        ctx.rotate((arm * Math.PI) / 2);
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.52)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let t = 0.2; t <= 1; t += 0.1) {
+          const r = t * (eddy.radius - 5);
+          const theta = t * 1.9 * eddy.spin;
+          const px = Math.cos(theta) * r;
+          const py = Math.sin(theta) * r;
+          if (t === 0.2) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Orbiting foam droplet
+        ctx.fillStyle = "rgba(240, 249, 255, 0.65)";
+        ctx.beginPath();
+        ctx.arc(eddy.radius * 0.62, 6, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.restore();
     }
 

@@ -31,6 +31,10 @@
       this.padBoostTimer = 0;
       this.isBoosting = false;
 
+      // Active river current telemetry
+      this.activeCurrentLabel = null;
+      this.activeCurrentType = "stream";
+
       // Lap & progress tracking
       this.lap = 1;
       this.finished = false;
@@ -92,34 +96,43 @@
       const fx = Math.cos(this.angle);
       const fy = Math.sin(this.angle);
 
-      // Apply forward/reverse thrust
-      this.vx += fx * this.currentThrottle * maxAccel * dt;
-      this.vy += fy * this.currentThrottle * maxAccel * dt;
+      // Query animated water current vector & rotational influence at boat position
+      const nearest = track.getNearestSample(this.x, this.y);
+      const current = track.getCurrentAt(this.x, this.y, raceTime, nearest);
+      this.activeCurrentLabel = current.zoneLabel;
+      this.activeCurrentType = current.zoneType;
 
-      // Subtle downstream river current push
-      const currSample = track.samples[this.lastSampleIdx];
-      if (currSample) {
-        this.vx += currSample.tx * 16 * dt;
-        this.vy += currSample.ty * 16 * dt;
-      }
+      // Work in water-relative velocity so currents naturally drift and carry the boat
+      let relVx = this.vx - current.vx;
+      let relVy = this.vy - current.vy;
 
-      // Water steering (progressive rudder response + carving drift)
-      const speed = Math.hypot(this.vx, this.vy);
-      const forwardSpeed = this.vx * fx + this.vy * fy;
-      const turnAuthority = Math.min(1, 0.34 + speed / 130);
-      const reverseSign = forwardSpeed < -15 ? -1 : 1;
+      // Apply forward/reverse thrust relative to the water
+      relVx += fx * this.currentThrottle * maxAccel * dt;
+      relVy += fy * this.currentThrottle * maxAccel * dt;
+
+      // Water steering + current directional influence (weathervaning & eddy torque)
+      const relSpeed = Math.hypot(relVx, relVy);
+      const forwardRelSpeed = relVx * fx + relVy * fy;
+      const turnAuthority = Math.min(1, 0.34 + relSpeed / 130);
+      const reverseSign = forwardRelSpeed < -15 ? -1 : 1;
       const turnRate =
         (this.isPlayer ? 3.35 : 3.4) * turnAuthority * reverseSign;
-      this.angle += this.currentSteer * turnRate * dt;
 
-      // Decompose velocity into forward & lateral components for realistic hydro-drift
+      let angleDiff = current.yawAngle - this.angle;
+      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+      const currentYawRate = angleDiff * current.yawStrength + current.angularVel;
+
+      this.angle += (this.currentSteer * turnRate + currentYawRate) * dt;
+
+      // Decompose water-relative velocity into forward & lateral components for hydro-drift
       const nfx = Math.cos(this.angle);
       const nfy = Math.sin(this.angle);
       const rx = -nfy;
       const ry = nfx;
 
-      const vForward = this.vx * nfx + this.vy * nfy;
-      const vLateral = this.vx * rx + this.vy * ry;
+      const vForward = relVx * nfx + relVy * nfy;
+      const vLateral = relVx * rx + relVy * ry;
 
       const forwardDrag = Math.exp(-1.5 * dt);
       const lateralDrag = Math.exp(-5.6 * dt);
@@ -127,18 +140,23 @@
       const dampedForward = vForward * forwardDrag;
       const dampedLateral = vLateral * lateralDrag;
 
-      this.vx = nfx * dampedForward + rx * dampedLateral;
-      this.vy = nfy * dampedForward + ry * dampedLateral;
+      relVx = nfx * dampedForward + rx * dampedLateral;
+      relVy = nfy * dampedForward + ry * dampedLateral;
 
-      // Cap top speed
+      // Cap water-relative engine speed (currents add/subtract on top naturally)
       const maxSpeed =
         (this.isPlayer ? 275 : 255 * this.aiSkill) * (activeBoost ? 1.35 : 1);
-      const newSpeed = Math.hypot(this.vx, this.vy);
-      if (newSpeed > maxSpeed) {
-        const scale = maxSpeed / newSpeed;
-        this.vx *= scale;
-        this.vy *= scale;
+      const newRelSpeed = Math.hypot(relVx, relVy);
+      if (newRelSpeed > maxSpeed) {
+        const scale = maxSpeed / newRelSpeed;
+        relVx *= scale;
+        relVy *= scale;
       }
+
+      // Recombine with river current velocity to get world velocity
+      this.vx = relVx + current.vx;
+      this.vy = relVy + current.vy;
+      const newSpeed = Math.hypot(this.vx, this.vy);
 
       this.x += this.vx * dt;
       this.y += this.vy * dt;

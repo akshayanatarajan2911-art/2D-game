@@ -295,6 +295,35 @@
         this._roundRect(ctx, barX, barY, Math.max(6, barW * boostRatio), barH, 6);
         ctx.fill();
       }
+
+      // Top-center current zone alert pill when riding rapids, cross-currents, or eddies
+      if (this.state === "racing" && this.player.activeCurrentLabel) {
+        const label = `CURRENT: ${this.player.activeCurrentLabel}`;
+        const pillW = 204;
+        const pillH = 30;
+        const pillX = (this.canvas.width - pillW) / 2;
+        const pillY = 16;
+
+        ctx.save();
+        ctx.fillStyle = "rgba(8, 47, 73, 0.85)";
+        ctx.strokeStyle =
+          this.player.activeCurrentType === "rapid"
+            ? "rgba(103, 232, 249, 0.75)"
+            : this.player.activeCurrentType === "cross"
+            ? "rgba(253, 224, 71, 0.75)"
+            : "rgba(56, 189, 248, 0.75)";
+        ctx.lineWidth = 1.5;
+        this._roundRect(ctx, pillX, pillY, pillW, pillH, 15);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#e0f2fe";
+        ctx.font = "700 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, this.canvas.width / 2, pillY + pillH / 2 + 0.5);
+        ctx.restore();
+      }
     }
 
     _drawHudCard(ctx, x, y, w, h) {
