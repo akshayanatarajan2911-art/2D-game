@@ -99,8 +99,17 @@
       this.menuMainView = document.getElementById("menuMainView");
       this.menuInstructionsView = document.getElementById("menuInstructionsView");
       this.menuSettingsView = document.getElementById("menuSettingsView");
+      this.menuPauseView = document.getElementById("menuPauseView");
+      this.pauseStats = document.getElementById("pauseStats");
       this.menuPresetPill = document.getElementById("menuPresetPill");
       this.startBtn = document.getElementById("startBtn");
+      this.pauseBtn = document.getElementById("pauseBtn");
+      this.resumeBtn = document.getElementById("resumeBtn");
+      this.pauseRestartBtn = document.getElementById("pauseRestartBtn");
+      this.pauseInstrBtn = document.getElementById("pauseInstrBtn");
+      this.pauseMainBtn = document.getElementById("pauseMainBtn");
+      this.pauseMusicBtn = document.getElementById("pauseMusicBtn");
+      this.pauseSfxBtn = document.getElementById("pauseSfxBtn");
       this.instructionsBtn = document.getElementById("instructionsBtn");
       this.settingsBtn = document.getElementById("settingsBtn");
       this.instrBackBtn = document.getElementById("instrBackBtn");
@@ -127,7 +136,8 @@
       this.boats = [];
       this.player = null;
 
-      this.state = "ready"; // ready | countdown | racing | finished
+      this.state = "ready"; // ready | countdown | racing | paused | finished
+      this.pausedFromState = "racing";
       this.countdownTimer = 0;
       this.lastCountdownBeep = 4;
       this.raceTime = 0;
@@ -150,14 +160,31 @@
             this.menuView === "main"
           ) {
             this.startRace();
+          } else if (this.state === "paused" && this.menuView === "pause") {
+            this.resumeRace();
           }
         },
         onBack: () => {
-          if (
+          if (this.state === "racing" || this.state === "countdown") {
+            this.pauseRace();
+          } else if (this.state === "paused") {
+            if (this.menuView === "pause") {
+              this.resumeRace();
+            } else {
+              this.setMenuView("pause");
+            }
+          } else if (
             (this.state === "ready" || this.state === "finished") &&
             this.menuView !== "main"
           ) {
             this.setMenuView("main");
+          }
+        },
+        onTogglePause: () => {
+          if (this.state === "racing" || this.state === "countdown") {
+            this.pauseRace();
+          } else if (this.state === "paused") {
+            this.resumeRace();
           }
         },
         onToggleMusic: () => this.toggleMusic(),
@@ -203,15 +230,56 @@
 
       if (this.instrBackBtn) {
         this.instrBackBtn.addEventListener("click", () => {
-          this.setMenuView("main");
+          this.setMenuView(this.state === "paused" ? "pause" : "main");
         });
       }
 
       if (this.settingsBackBtn) {
         this.settingsBackBtn.addEventListener("click", () => {
-          this.setMenuView("main");
+          this.setMenuView(this.state === "paused" ? "pause" : "main");
         });
       }
+
+      if (this.pauseBtn) {
+        this.pauseBtn.addEventListener("click", () => {
+          this.pauseBtn.blur();
+          if (this.state === "paused") this.resumeRace();
+          else this.pauseRace();
+        });
+      }
+
+      if (this.resumeBtn) {
+        this.resumeBtn.addEventListener("click", () => {
+          this.resumeRace();
+        });
+      }
+
+      if (this.pauseRestartBtn) {
+        this.pauseRestartBtn.addEventListener("click", () => {
+          this.startRace();
+        });
+      }
+
+      if (this.pauseInstrBtn) {
+        this.pauseInstrBtn.addEventListener("click", () => {
+          this.setMenuView("instructions");
+        });
+      }
+
+      if (this.pauseMainBtn) {
+        this.pauseMainBtn.addEventListener("click", () => {
+          this.returnToMainMenu();
+        });
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (
+          document.hidden &&
+          (this.state === "racing" || this.state === "countdown")
+        ) {
+          this.pauseRace();
+        }
+      });
 
       if (this.instrPlayBtn) {
         this.instrPlayBtn.addEventListener("click", () => {
@@ -232,16 +300,18 @@
         });
       });
 
-      [this.musicBtn, this.settingsMusicBtn].forEach((btn) => {
-        if (btn) {
-          btn.addEventListener("click", () => {
-            btn.blur();
-            this.toggleMusic();
-          });
+      [this.musicBtn, this.settingsMusicBtn, this.pauseMusicBtn].forEach(
+        (btn) => {
+          if (btn) {
+            btn.addEventListener("click", () => {
+              btn.blur();
+              this.toggleMusic();
+            });
+          }
         }
-      });
+      );
 
-      [this.sfxBtn, this.settingsSfxBtn].forEach((btn) => {
+      [this.sfxBtn, this.settingsSfxBtn, this.pauseSfxBtn].forEach((btn) => {
         if (btn) {
           btn.addEventListener("click", () => {
             btn.blur();
@@ -265,7 +335,9 @@
 
     setMenuView(view) {
       this.menuView =
-        view === "instructions" || view === "settings" ? view : "main";
+        view === "instructions" || view === "settings" || view === "pause"
+          ? view
+          : "main";
       if (this.menuMainView) {
         this.menuMainView.classList.toggle("hidden", this.menuView !== "main");
       }
@@ -281,6 +353,74 @@
           this.menuView !== "settings"
         );
       }
+      if (this.menuPauseView) {
+        this.menuPauseView.classList.toggle("hidden", this.menuView !== "pause");
+      }
+      if (this.instrPlayBtn) {
+        this.instrPlayBtn.textContent =
+          this.state === "paused" ? "▶ Resume" : "▶ Play Now";
+      }
+    }
+
+    _syncPauseButton() {
+      if (!this.pauseBtn) return;
+      const show =
+        this.state === "racing" ||
+        this.state === "countdown" ||
+        this.state === "paused";
+      this.pauseBtn.classList.toggle("hidden", !show);
+      this.pauseBtn.textContent =
+        this.state === "paused" ? "▶ Resume" : "⏸ Pause";
+    }
+
+    pauseRace() {
+      if (this.state !== "racing" && this.state !== "countdown") return;
+      this.pausedFromState = this.state;
+      this.state = "paused";
+      this.controls.clear();
+      this.audio.updateBoatAudio(false, 0, 0, false, 0);
+
+      if (this.pauseStats) {
+        this.pauseStats.innerHTML = `
+          <div class="result-row"><span><strong>Lap</strong></span><span>${this.player.lap} / ${TOTAL_LAPS}</span></div>
+          <div class="result-row"><span><strong>Time</strong></span><span>${formatTime(this.raceTime)}</span></div>
+          <div class="result-row"><span><strong>Score / Lives</strong></span><span>${this.player
+            .getScore()
+            .toLocaleString()} • ${this.player.lives}/${this.player.maxLives} ♥</span></div>
+        `;
+      }
+
+      this.setMenuView("pause");
+      this._syncPauseButton();
+      this.overlay.classList.remove("hidden");
+    }
+
+    resumeRace() {
+      if (this.state !== "paused") return;
+      if (document.activeElement && document.activeElement.blur) {
+        document.activeElement.blur();
+      }
+      this.state = this.pausedFromState || "racing";
+      this.controls.clear();
+      this.lastTimestamp = performance.now();
+      this.overlay.classList.add("hidden");
+      this.setMenuView("main");
+      this._syncPauseButton();
+    }
+
+    returnToMainMenu() {
+      this.state = "ready";
+      this.controls.clear();
+      this.audio.updateBoatAudio(false, 0, 0, false, 0);
+      this._resetRace();
+      this.overlayTitle.textContent = "River Sprint";
+      this.overlaySubtitle.textContent =
+        "Race 3 laps down the flowing river, pass moving gates, hit all 6 checkpoints, and outrun your rivals.";
+      this.startBtn.textContent = "▶ Play";
+      this.resultsList.classList.add("hidden");
+      this.setMenuView("main");
+      this._syncPauseButton();
+      this.overlay.classList.remove("hidden");
     }
 
     setVolumePercent(pct) {
@@ -296,18 +436,20 @@
     toggleMusic() {
       this.audio.unlock();
       const on = this.audio.setMusicEnabled(!this.audio.musicEnabled);
-      [this.musicBtn, this.settingsMusicBtn].forEach((btn) => {
-        if (btn) {
-          btn.textContent = on ? "Music: On" : "Music: Off";
-          btn.classList.toggle("active", on);
+      [this.musicBtn, this.settingsMusicBtn, this.pauseMusicBtn].forEach(
+        (btn) => {
+          if (btn) {
+            btn.textContent = on ? "Music: On" : "Music: Off";
+            btn.classList.toggle("active", on);
+          }
         }
-      });
+      );
     }
 
     toggleSfx() {
       this.audio.unlock();
       const on = this.audio.setSfxEnabled(!this.audio.sfxEnabled);
-      [this.sfxBtn, this.settingsSfxBtn].forEach((btn) => {
+      [this.sfxBtn, this.settingsSfxBtn, this.pauseSfxBtn].forEach((btn) => {
         if (btn) {
           btn.textContent = on ? "SFX: On" : "SFX: Off";
           btn.classList.toggle("active", on);
@@ -371,26 +513,36 @@
     }
 
     startRace() {
+      if (this.state === "paused" && this.menuView === "instructions") {
+        this.resumeRace();
+        return;
+      }
       this.audio.unlock();
       this.setMenuView("main");
+      if (document.activeElement && document.activeElement.blur) {
+        document.activeElement.blur();
+      }
       [
         this.startBtn,
         this.instructionsBtn,
         this.settingsBtn,
         this.instrPlayBtn,
-        this.settingsPlayBtn
+        this.settingsPlayBtn,
+        this.pauseRestartBtn
       ].forEach((btn) => {
         if (btn) btn.blur();
       });
       this.difficultyButtons.forEach((btn) => btn.blur());
       this._resetRace();
       this.state = "countdown";
+      this._syncPauseButton();
       this.overlay.classList.add("hidden");
       this.resultsList.classList.add("hidden");
     }
 
     _finishRace() {
       this.state = "finished";
+      this._syncPauseButton();
       this.audio.updateBoatAudio(false, 0, 0, false, 0);
       const standings = this._getStandings();
       const playerRank = standings.findIndex((b) => b.isPlayer) + 1;
@@ -427,6 +579,7 @@
 
     _gameOver() {
       this.state = "finished";
+      this._syncPauseButton();
       this.audio.updateBoatAudio(false, 0, 0, false, 0);
       this.audio.playGameOver();
       this.overlayTitle.textContent = "Hull Wrecked!";
@@ -472,6 +625,11 @@
     }
 
     update(dt) {
+      if (this.state === "paused") {
+        this.audio.updateBoatAudio(false, 0, 0, false, 0);
+        return;
+      }
+
       this.ambientTime += dt;
       this.track.update(this.ambientTime);
 
