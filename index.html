@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Boat Racing</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main class="game-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-badge">REGATTA 2D</span>
+        <h1>Harbor Sprint</h1>
+      </div>
+      <div class="controls-hint" aria-label="Controls">
+        <span><kbd>W</kbd>/<kbd>↑</kbd> Throttle</span>
+        <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
+        <span><kbd>S</kbd>/<kbd>↓</kbd> Reverse</span>
+        <span><kbd>Space</kbd> Boost</span>
+        <span><kbd>R</kbd> Restart</span>
+      </div>
+    </header>
+
+    <section class="canvas-stage">
+      <canvas id="gameCanvas" width="1120" height="640"></canvas>
+
+      <div id="overlay" class="overlay">
+        <div class="overlay-card">
+          <p class="eyebrow">SINGLE-SCREEN WATER CIRCUIT</p>
+          <h2 id="overlayTitle">Ready to Race?</h2>
+          <p id="overlaySubtitle" class="subtitle">
+            Complete 3 laps around the harbor island ahead of the rival boats. Stay off the sandbanks and hit boost pads!
+          </p>
+          <div id="resultsList" class="results-list hidden"></div>
+          <button id="startBtn" class="primary-btn" type="button">Start Race</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script defer src="js/track.js"></script>
+  <script defer src="js/boat.js"></script>
+  <script defer src="js/game.js"></script>
+</body>
+</html>
