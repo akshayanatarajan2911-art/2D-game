@@ -1,6 +1,25 @@
 (function (global) {
   "use strict";
 
+  const BOAT_PHYSICS = {
+    playerAccel: 365,
+    aiAccel: 350,
+    playerMaxSpeed: 275,
+    aiMaxSpeed: 255,
+    maxReverseSpeed: 125,
+    boostAccelMult: 1.48,
+    boostSpeedMult: 1.35,
+    throttleRampRate: 8.5,
+    steerRampRate: 11,
+    turnAccelRate: 14,
+    baseTurnRate: 3.4,
+    coastingDrag: 1.15,
+    throttleDrag: 1.5,
+    brakingDrag: 2.55,
+    lateralKeelDrag: 5.8,
+    turnScrubFactor: 0.35
+  };
+
   const HULL_LOCAL_POLYGON = [
     { x: 21, y: 0 },
     { x: 11, y: 7.5 },
@@ -30,6 +49,7 @@
       this.vy = 0;
       this.radius = 14;
       this.boundingRadius = 21.5;
+      this.turnAngularVel = 0;
       this.collisionAngularVel = 0;
 
       // Smooth control & dynamic hull pose
@@ -83,9 +103,9 @@
         }
       }
 
-      // Smooth input ramping for fluid speedboat handling
-      const throttleEase = 1 - Math.exp(-10 * dt);
-      const steerEase = 1 - Math.exp(-12 * dt);
+      // Smooth input ramping for progressive acceleration, braking & steering
+      const throttleEase = 1 - Math.exp(-BOAT_PHYSICS.throttleRampRate * dt);
+      const steerEase = 1 - Math.exp(-BOAT_PHYSICS.steerRampRate * dt);
       this.currentThrottle += (targetThrottle - this.currentThrottle) * throttleEase;
       this.currentSteer += (targetSteer - this.currentSteer) * steerEase;
 
@@ -103,8 +123,11 @@
       }
 
       const activeBoost = this.isBoosting || this.padBoostTimer > 0;
+      const baseAccel = this.isPlayer
+        ? BOAT_PHYSICS.playerAccel
+        : BOAT_PHYSICS.aiAccel * this.aiSkill;
       const maxAccel =
-        (this.isPlayer ? 365 : 350 * this.aiSkill) * (activeBoost ? 1.48 : 1);
+        baseAccel * (activeBoost ? BOAT_PHYSICS.boostAccelMult : 1);
 
       const fx = Math.cos(this.angle);
       const fy = Math.sin(this.angle);
@@ -119,17 +142,27 @@
       let relVx = this.vx - current.vx;
       let relVy = this.vy - current.vy;
 
-      // Apply forward/reverse thrust relative to the water
-      relVx += fx * this.currentThrottle * maxAccel * dt;
-      relVy += fy * this.currentThrottle * maxAccel * dt;
+      // Smooth thrust: stronger braking authority when reversing against forward motion
+      const forwardRelPre = relVx * fx + relVy * fy;
+      const isBraking = this.currentThrottle < -0.05 && forwardRelPre > 12;
+      const effectiveAccel = isBraking ? maxAccel * 1.25 : maxAccel;
+      relVx += fx * this.currentThrottle * effectiveAccel * dt;
+      relVy += fy * this.currentThrottle * effectiveAccel * dt;
 
-      // Water steering + current directional influence (weathervaning & eddy torque)
+      // Progressive turning physics with rotational inertia & speed-sensitive rudder authority
       const relSpeed = Math.hypot(relVx, relVy);
-      const forwardRelSpeed = relVx * fx + relVy * fy;
-      const turnAuthority = Math.min(1, 0.34 + relSpeed / 130);
-      const reverseSign = forwardRelSpeed < -15 ? -1 : 1;
-      const turnRate =
-        (this.isPlayer ? 3.35 : 3.4) * turnAuthority * reverseSign;
+      const lowSpeedAuthority = Math.min(1, 0.36 + relSpeed / 125);
+      const highSpeedStability = relSpeed > 260 ? 0.9 : 1;
+      const reverseSign = forwardRelPre < -15 ? -1 : 1;
+      const targetTurnRate =
+        this.currentSteer *
+        BOAT_PHYSICS.baseTurnRate *
+        lowSpeedAuthority *
+        highSpeedStability *
+        reverseSign;
+
+      const turnEase = 1 - Math.exp(-BOAT_PHYSICS.turnAccelRate * dt);
+      this.turnAngularVel += (targetTurnRate - this.turnAngularVel) * turnEase;
 
       let angleDiff = current.yawAngle - this.angle;
       while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
@@ -137,8 +170,7 @@
       const currentYawRate = angleDiff * current.yawStrength + current.angularVel;
 
       this.angle +=
-        (this.currentSteer * turnRate + currentYawRate + this.collisionAngularVel) *
-        dt;
+        (this.turnAngularVel + currentYawRate + this.collisionAngularVel) * dt;
       this.collisionAngularVel *= Math.exp(-8.5 * dt);
 
       // Decompose water-relative velocity into forward & lateral components for hydro-drift
@@ -150,24 +182,36 @@
       const vForward = relVx * nfx + relVy * nfy;
       const vLateral = relVx * rx + relVy * ry;
 
-      const forwardDrag = Math.exp(-1.5 * dt);
-      const lateralDrag = Math.exp(-5.6 * dt);
+      // Coasting glides smoothly, braking decelerates crisply, shallow banks add slight drag
+      const inShallows = Math.abs(nearest.signedOffset) > track.halfWidth - 15;
+      const shallowMult = inShallows ? 1.22 : 1;
+      const baseForwardDrag = isBraking
+        ? BOAT_PHYSICS.brakingDrag
+        : Math.abs(targetThrottle) < 0.05
+        ? BOAT_PHYSICS.coastingDrag
+        : BOAT_PHYSICS.throttleDrag;
+      const turnScrub = Math.abs(this.currentSteer) * BOAT_PHYSICS.turnScrubFactor;
 
-      const dampedForward = vForward * forwardDrag;
+      const forwardDrag = Math.exp(-(baseForwardDrag + turnScrub) * shallowMult * dt);
+      const lateralDrag = Math.exp(-BOAT_PHYSICS.lateralKeelDrag * dt);
+
+      let dampedForward = vForward * forwardDrag;
       const dampedLateral = vLateral * lateralDrag;
+
+      // Cap forward and reverse speeds independently in water-relative space
+      const maxForwardSpeed =
+        (this.isPlayer
+          ? BOAT_PHYSICS.playerMaxSpeed
+          : BOAT_PHYSICS.aiMaxSpeed * this.aiSkill) *
+        (activeBoost ? BOAT_PHYSICS.boostSpeedMult : 1);
+      if (dampedForward > maxForwardSpeed) {
+        dampedForward = maxForwardSpeed;
+      } else if (dampedForward < -BOAT_PHYSICS.maxReverseSpeed) {
+        dampedForward = -BOAT_PHYSICS.maxReverseSpeed;
+      }
 
       relVx = nfx * dampedForward + rx * dampedLateral;
       relVy = nfy * dampedForward + ry * dampedLateral;
-
-      // Cap water-relative engine speed (currents add/subtract on top naturally)
-      const maxSpeed =
-        (this.isPlayer ? 275 : 255 * this.aiSkill) * (activeBoost ? 1.35 : 1);
-      const newRelSpeed = Math.hypot(relVx, relVy);
-      if (newRelSpeed > maxSpeed) {
-        const scale = maxSpeed / newRelSpeed;
-        relVx *= scale;
-        relVy *= scale;
-      }
 
       // Recombine with river current velocity to get world velocity
       this.vx = relVx + current.vx;
