@@ -6,7 +6,7 @@
   const TRACK_HALF_WIDTH = 74;
   const SAMPLES_PER_SEGMENT = 20;
 
-  // Closed-loop harbor circuit control points (clockwise)
+  // Closed-loop river circuit control points (clockwise)
   const CONTROL_POINTS = [
     { x: 340, y: 530 },
     { x: 560, y: 530 }, // Finish straight
@@ -15,12 +15,37 @@
     { x: 1000, y: 315 },
     { x: 945, y: 155 },
     { x: 745, y: 115 },
-    { x: 560, y: 185 }, // Harbor bay chicane
+    { x: 560, y: 185 }, // River bend chicane
     { x: 375, y: 115 },
     { x: 170, y: 155 },
     { x: 120, y: 320 },
     { x: 170, y: 475 }
   ];
+
+  function createRng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
 
   function catmullRom(p0, p1, p2, p3, t) {
     const t2 = t * t;
@@ -50,7 +75,14 @@
       this.finishIndex = this._findFinishIndex();
       this.boostPads = this._buildBoostPads();
       this.buoys = this._buildBuoys();
-      this.trees = this._buildIslandDecor();
+      this.trees = this._buildTrees();
+      this.rocks = this._buildRocks();
+      this.reeds = this._buildReeds();
+      this.flowRibbons = this._buildFlowRibbons();
+      this.sparkles = this._buildSparkles();
+      this.flags = this._buildFlags();
+
+      this.staticBgCanvas = this._renderStaticBackground();
     }
 
     _buildSamples() {
@@ -90,7 +122,6 @@
     }
 
     _findFinishIndex() {
-      // Closest sample to bottom center (560, 530)
       let bestIdx = 0;
       let bestDist = Infinity;
       for (let i = 0; i < this.samples.length; i++) {
@@ -102,6 +133,18 @@
         }
       }
       return bestIdx;
+    }
+
+    _isInHudZone(x, y) {
+      // Keep top-left and top-right HUD areas visually uncluttered
+      const inLeftHud = x < 245 && y < 85;
+      const inRightHud = x > this.width - 305 && y < 85;
+      return inLeftHud || inRightHud;
+    }
+
+    _isNearFinishVenue(x, y) {
+      // Reserve space around grandstand, boathouse, and finish gantry
+      return x > 365 && x < 720 && y > 375 && y < 640;
     }
 
     _buildBoostPads() {
@@ -125,30 +168,531 @@
     _buildBuoys() {
       const total = this.samples.length;
       const specs = [
-        { frac: 0.17, offset: 34 },
-        { frac: 0.50, offset: -32 },
-        { frac: 0.86, offset: 30 }
+        { frac: 0.17, offset: 34, color: "#ef4444" },
+        { frac: 0.50, offset: -32, color: "#f97316" },
+        { frac: 0.86, offset: 30, color: "#ef4444" }
       ];
       return specs.map((spec) => {
         const s = this.samples[Math.floor(total * spec.frac)];
         return {
           x: s.x + s.nx * spec.offset,
           y: s.y + s.ny * spec.offset,
-          radius: 10
+          radius: 10,
+          color: spec.color
         };
       });
     }
 
-    _buildIslandDecor() {
-      return [
-        { x: 425, y: 345, r: 22 },
-        { x: 475, y: 315, r: 17 },
-        { x: 560, y: 365, r: 24 },
-        { x: 655, y: 330, r: 20 },
-        { x: 705, y: 365, r: 16 },
-        { x: 315, y: 295, r: 18 },
-        { x: 790, y: 295, r: 18 }
+    _buildTrees() {
+      const rng = createRng(4207);
+      const trees = [];
+
+      // Curated scenic grove points on the central island
+      const islandSeeds = [
+        { x: 285, y: 295, r: 21, kind: "broad" },
+        { x: 325, y: 255, r: 16, kind: "pine" },
+        { x: 330, y: 345, r: 19, kind: "broad" },
+        { x: 410, y: 295, r: 23, kind: "broad" },
+        { x: 458, y: 270, r: 16, kind: "pine" },
+        { x: 645, y: 275, r: 18, kind: "pine" },
+        { x: 695, y: 305, r: 22, kind: "broad" },
+        { x: 755, y: 265, r: 17, kind: "pine" },
+        { x: 805, y: 315, r: 21, kind: "broad" },
+        { x: 760, y: 370, r: 18, kind: "broad" },
+        { x: 685, y: 390, r: 15, kind: "pine" }
       ];
+
+      islandSeeds.forEach((t) => {
+        trees.push({
+          ...t,
+          shade: rng() > 0.5 ? "#2d6a4f" : "#347a5a",
+          highlight: rng() > 0.5 ? "#52b788" : "#65c496"
+        });
+      });
+
+      // Outer riverbank trees placed safely outside the river and HUD
+      for (let i = 0; i < 65; i++) {
+        const x = 22 + rng() * (this.width - 44);
+        const y = 22 + rng() * (this.height - 44);
+        const r = 13 + rng() * 11;
+        const nearest = this.getNearestSample(x, y);
+
+        if (
+          nearest.dist > this.halfWidth + r + 24 &&
+          !this._isInHudZone(x, y) &&
+          !this._isNearFinishVenue(x, y)
+        ) {
+          const tooClose = trees.some(
+            (other) => Math.hypot(other.x - x, other.y - y) < other.r + r + 4
+          );
+          if (!tooClose) {
+            trees.push({
+              x,
+              y,
+              r,
+              kind: rng() > 0.45 ? "broad" : "pine",
+              shade: rng() > 0.5 ? "#255c44" : "#2d6a4f",
+              highlight: rng() > 0.5 ? "#40916c" : "#52b788"
+            });
+          }
+        }
+      }
+
+      return trees;
+    }
+
+    _buildRocks() {
+      const rng = createRng(9181);
+      const rocks = [];
+      const total = this.samples.length;
+
+      for (let i = 0; i < total; i += 5) {
+        if (rng() > 0.52) continue;
+        const s = this.samples[i];
+        const side = rng() > 0.5 ? 1 : -1;
+        const offset = this.halfWidth + 13 + rng() * 11;
+        const x = s.x + s.nx * side * offset;
+        const y = s.y + s.ny * side * offset;
+
+        if (x < 12 || x > this.width - 12 || y < 12 || y > this.height - 12) {
+          continue;
+        }
+        if (this._isNearFinishVenue(x, y)) continue;
+
+        rocks.push({
+          x,
+          y,
+          rx: 4 + rng() * 5,
+          ry: 3 + rng() * 4,
+          rot: rng() * Math.PI,
+          tone: rng() > 0.5 ? "#78716c" : "#64748b"
+        });
+      }
+      return rocks;
+    }
+
+    _buildReeds() {
+      const rng = createRng(3319);
+      const reeds = [];
+      const total = this.samples.length;
+
+      for (let i = 0; i < total; i += 6) {
+        if (rng() > 0.45) continue;
+        const s = this.samples[i];
+        // Skip near finish line
+        const distToFinish = Math.min(
+          Math.abs(i - this.finishIndex),
+          total - Math.abs(i - this.finishIndex)
+        );
+        if (distToFinish < 14) continue;
+
+        const side = rng() > 0.5 ? 1 : -1;
+        const offset = this.halfWidth - 3;
+        reeds.push({
+          x: s.x + s.nx * side * offset,
+          y: s.y + s.ny * side * offset,
+          phase: rng() * Math.PI * 2,
+          blades: 3 + Math.floor(rng() * 3),
+          hasLily: rng() > 0.45,
+          lilyAngle: rng() * Math.PI * 2,
+          lilyOffsetX: -s.nx * side * (6 + rng() * 5),
+          lilyOffsetY: -s.ny * side * (6 + rng() * 5)
+        });
+      }
+      return reeds;
+    }
+
+    _buildFlowRibbons() {
+      const rng = createRng(7741);
+      const total = this.samples.length;
+      const ribbons = [];
+      const count = 48;
+
+      for (let i = 0; i < count; i++) {
+        ribbons.push({
+          baseIndex: (i / count) * total,
+          laneOffset: (rng() - 0.5) * (this.halfWidth * 1.45),
+          speed: 5.5 + rng() * 4.5, // samples per second downstream
+          lengthSamples: 4 + Math.floor(rng() * 4),
+          width: 1.4 + rng() * 1.5,
+          alpha: 0.14 + rng() * 0.18
+        });
+      }
+      return ribbons;
+    }
+
+    _buildSparkles() {
+      const rng = createRng(5523);
+      const sparkles = [];
+      const total = this.samples.length;
+
+      for (let i = 0; i < 42; i++) {
+        const s = this.samples[Math.floor(rng() * total)];
+        const lat = (rng() - 0.5) * (this.halfWidth * 1.5);
+        sparkles.push({
+          x: s.x + s.nx * lat,
+          y: s.y + s.ny * lat,
+          phase: rng() * Math.PI * 2,
+          speed: 2.2 + rng() * 2.8,
+          size: 1.5 + rng() * 2
+        });
+      }
+      return sparkles;
+    }
+
+    _buildFlags() {
+      const finish = this.samples[this.finishIndex];
+      const colors = ["#ef4444", "#f59e0b", "#38bdf8", "#10b981"];
+      const flags = [];
+
+      // Line of spectator flags along both banks near the finish straight
+      [-120, -75, 75, 120].forEach((along, idx) => {
+        flags.push({
+          x: finish.x + finish.tx * along - finish.nx * (this.halfWidth + 20),
+          y: finish.y + finish.ty * along - finish.ny * (this.halfWidth + 20),
+          color: colors[idx % colors.length],
+          phase: idx * 0.9
+        });
+      });
+
+      [-95, 95].forEach((along, idx) => {
+        flags.push({
+          x: finish.x + finish.tx * along + finish.nx * (this.halfWidth + 16),
+          y: finish.y + finish.ty * along + finish.ny * (this.halfWidth + 16),
+          color: colors[(idx + 2) % colors.length],
+          phase: idx * 1.3 + 0.5
+        });
+      });
+
+      return flags;
+    }
+
+    _traceCenterline(ctx) {
+      ctx.beginPath();
+      for (let i = 0; i < this.samples.length; i++) {
+        const s = this.samples[i];
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      }
+      ctx.closePath();
+    }
+
+    _renderStaticBackground() {
+      const offscreen = document.createElement("canvas");
+      offscreen.width = this.width;
+      offscreen.height = this.height;
+      const ctx = offscreen.getContext("2d");
+      const rng = createRng(1024);
+
+      // 1. Lush river valley meadow base across entire canvas
+      const valleyGrad = ctx.createLinearGradient(0, 0, this.width, this.height);
+      valleyGrad.addColorStop(0, "#1d4b34");
+      valleyGrad.addColorStop(0.5, "#265c40");
+      valleyGrad.addColorStop(1, "#1b4332");
+      ctx.fillStyle = valleyGrad;
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      // Soft rolling grass patches
+      for (let i = 0; i < 45; i++) {
+        const px = rng() * this.width;
+        const py = rng() * this.height;
+        const pr = 35 + rng() * 70;
+        ctx.fillStyle =
+          rng() > 0.5
+            ? "rgba(82, 183, 136, 0.08)"
+            : "rgba(17, 45, 31, 0.14)";
+        ctx.beginPath();
+        ctx.ellipse(px, py, pr, pr * (0.55 + rng() * 0.4), rng() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. Layered riverbanks & river channel
+      ctx.save();
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      // Deep grassy bank edge shadow
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#163a28";
+      ctx.lineWidth = (this.halfWidth + 32) * 2;
+      ctx.stroke();
+
+      // Sunlit grassy embankment
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#3a7d58";
+      ctx.lineWidth = (this.halfWidth + 24) * 2;
+      ctx.stroke();
+
+      // Earthy riverbank slope
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#8c6d46";
+      ctx.lineWidth = (this.halfWidth + 15) * 2;
+      ctx.stroke();
+
+      // Warm sandy / gravel shore
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#dfc07d";
+      ctx.lineWidth = (this.halfWidth + 9) * 2;
+      ctx.stroke();
+
+      // Wet sand transition
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#b79b65";
+      ctx.lineWidth = (this.halfWidth + 4) * 2;
+      ctx.stroke();
+
+      // Shallow turquoise riverbank water
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#168aad";
+      ctx.lineWidth = (this.halfWidth + 1.5) * 2;
+      ctx.stroke();
+
+      // Main flowing river channel
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#0b6b94";
+      ctx.lineWidth = this.halfWidth * 2;
+      ctx.stroke();
+
+      // Deeper central riverbed current
+      this._traceCenterline(ctx);
+      ctx.strokeStyle = "#085378";
+      ctx.lineWidth = this.halfWidth * 1.15;
+      ctx.stroke();
+      ctx.restore();
+
+      // 3. Textured pebbles along sandy banks
+      for (let i = 0; i < this.samples.length; i++) {
+        const s = this.samples[i];
+        for (let p = 0; p < 3; p++) {
+          const side = rng() > 0.5 ? 1 : -1;
+          const dist = this.halfWidth + 4 + rng() * 8;
+          const px = s.x + s.nx * side * dist + (rng() - 0.5) * 6;
+          const py = s.y + s.ny * side * dist + (rng() - 0.5) * 6;
+          ctx.fillStyle =
+            rng() > 0.5 ? "rgba(120, 90, 52, 0.4)" : "rgba(255, 245, 214, 0.35)";
+          ctx.beginPath();
+          ctx.arc(px, py, 1 + rng() * 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 4. Grass tufts & wildflowers on land
+      for (let i = 0; i < 160; i++) {
+        const gx = rng() * this.width;
+        const gy = rng() * this.height;
+        const nearest = this.getNearestSample(gx, gy);
+        if (nearest.dist > this.halfWidth + 22 && !this._isInHudZone(gx, gy)) {
+          if (rng() > 0.82) {
+            // Tiny wildflower
+            ctx.fillStyle = rng() > 0.5 ? "#fde047" : "#f8fafc";
+            ctx.beginPath();
+            ctx.arc(gx, gy, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Grass blades
+            ctx.strokeStyle = "rgba(116, 198, 157, 0.35)";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx - 2, gy - 5);
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx + 2, gy - 4);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 5. Riverbank rocks
+      this.rocks.forEach((r) => {
+        ctx.save();
+        ctx.translate(r.x, r.y);
+        ctx.rotate(r.rot);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.beginPath();
+        ctx.ellipse(2, 2, r.rx, r.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = r.tone;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r.rx, r.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+        ctx.beginPath();
+        ctx.ellipse(-r.rx * 0.25, -r.ry * 0.25, r.rx * 0.45, r.ry * 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // 6. Racing venue structures (grandstand, piers, boathouse)
+      this._drawStaticRacingVenue(ctx);
+
+      // 7. Trees on outer riverbanks & central island
+      this.trees.forEach((t) => {
+        ctx.save();
+        ctx.translate(t.x, t.y);
+
+        // Ground shadow
+        ctx.fillStyle = "rgba(6, 24, 15, 0.3)";
+        ctx.beginPath();
+        ctx.arc(4, 5, t.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (t.kind === "pine") {
+          // Layered star-pine silhouette
+          ctx.fillStyle = "#1b4332";
+          this._drawPineShape(ctx, 0, 0, t.r, 8);
+          ctx.fillStyle = t.shade;
+          this._drawPineShape(ctx, -1, -1, t.r * 0.78, 8);
+          ctx.fillStyle = t.highlight;
+          this._drawPineShape(ctx, -2, -2, t.r * 0.45, 7);
+        } else {
+          // Lush broadleaf canopy
+          ctx.fillStyle = t.shade;
+          ctx.beginPath();
+          ctx.arc(0, 0, t.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = t.highlight;
+          ctx.beginPath();
+          ctx.arc(-t.r * 0.22, -t.r * 0.22, t.r * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      });
+
+      return offscreen;
+    }
+
+    _drawPineShape(ctx, cx, cy, radius, points) {
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const angle = (i * Math.PI) / points;
+        const r = i % 2 === 0 ? radius : radius * 0.56;
+        const px = cx + Math.cos(angle) * r;
+        const py = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    _drawStaticRacingVenue(ctx) {
+      // Inner island Spectator Grandstand facing the finish straight
+      ctx.save();
+      ctx.translate(560, 405);
+
+      // Gravel plaza pad
+      ctx.fillStyle = "#cbb58a";
+      drawRoundRect(ctx, -84, -20, 168, 44, 8);
+      ctx.fill();
+
+      // Grandstand shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.26)";
+      ctx.fillRect(-70, -10, 146, 28);
+
+      // Tiered bleacher benches
+      const tiers = ["#92400e", "#b45309", "#d97706"];
+      tiers.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(-72, -14 + i * 8, 144, 7);
+      });
+
+      // Striped spectator tent canopies flanking the stand
+      [
+        { x: -102, y: -2, c1: "#ef4444", c2: "#f8fafc" },
+        { x: 102, y: -2, c1: "#0284c7", c2: "#f8fafc" }
+      ].forEach((tent) => {
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        drawRoundRect(ctx, tent.x - 16, tent.y - 11, 36, 26, 4);
+        ctx.fill();
+
+        ctx.fillStyle = tent.c1;
+        ctx.fillRect(tent.x - 18, tent.y - 13, 36, 24);
+        ctx.fillStyle = tent.c2;
+        ctx.fillRect(tent.x - 10, tent.y - 13, 8, 24);
+        ctx.fillRect(tent.x + 6, tent.y - 13, 8, 24);
+      });
+
+      // Tiny spectators along bleachers
+      const specColors = ["#fef08a", "#f87171", "#60a5fa", "#f8fafc", "#34d399"];
+      for (let x = -64; x <= 64; x += 11) {
+        ctx.fillStyle = specColors[Math.abs(x) % specColors.length];
+        ctx.beginPath();
+        ctx.arc(x, -9, 2.5, 0, Math.PI * 2);
+        ctx.arc(x + 4, 0, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Wooden Race Marshal Pier on inner bank just before finish line
+      ctx.save();
+      ctx.translate(495, 442);
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      ctx.fillRect(-34, 2, 70, 14);
+      ctx.fillStyle = "#9a6b3b";
+      ctx.fillRect(-36, 0, 70, 13);
+      ctx.strokeStyle = "#5c3d1e";
+      ctx.lineWidth = 1;
+      for (let px = -30; px <= 28; px += 8) {
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, 13);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Boathouse on left side of central island
+      ctx.save();
+      ctx.translate(405, 392);
+      ctx.rotate(-0.12);
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.fillRect(-20, -11, 44, 28);
+      ctx.fillStyle = "#f1f5f9";
+      ctx.fillRect(-22, -13, 42, 24);
+      ctx.fillStyle = "#dc2626";
+      ctx.fillRect(-24, -15, 46, 12);
+      ctx.fillStyle = "#991b1b";
+      ctx.fillRect(-24, -3, 46, 3);
+      ctx.restore();
+
+      // Outer bank wooden viewing deck & umbrellas below finish straight
+      ctx.save();
+      ctx.translate(560, 622);
+      ctx.fillStyle = "#7c5329";
+      drawRoundRect(ctx, -80, -10, 160, 20, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#4b3116";
+      ctx.lineWidth = 1;
+      for (let x = -72; x <= 72; x += 12) {
+        ctx.beginPath();
+        ctx.moveTo(x, -10);
+        ctx.lineTo(x, 10);
+        ctx.stroke();
+      }
+      // Colorful beach/race umbrellas
+      [
+        { x: -52, c: "#f59e0b" },
+        { x: 0, c: "#38bdf8" },
+        { x: 52, c: "#ef4444" }
+      ].forEach((u) => {
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.beginPath();
+        ctx.arc(u.x + 2, 2, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = u.c;
+        ctx.beginPath();
+        ctx.arc(u.x, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(u.x, 0, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
     }
 
     getNearestSample(x, y) {
@@ -189,114 +733,238 @@
     }
 
     draw(ctx, timeSec) {
-      // Deep outer sea / surrounding harbor water
-      ctx.fillStyle = "#0a4c6e";
-      ctx.fillRect(0, 0, this.width, this.height);
+      // Blit pre-rendered riverbanks, terrain, trees, rocks, and spectator stands
+      ctx.drawImage(this.staticBgCanvas, 0, 0);
 
-      // Subtle animated water grid shimmer
+      // Animated flowing river water & shoreline ripples
+      this._drawFlowingWater(ctx, timeSec);
+
+      // Gently swaying reeds and lily pads along the riverbanks
+      this._drawReeds(ctx, timeSec);
+
+      // Central island lighthouse & rotating beam
+      this._drawLighthouse(ctx, timeSec);
+
+      // Fluttering racing flags on the banks
+      this._drawFlags(ctx, timeSec);
+
+      // Water boost pads
+      this._drawBoostPads(ctx, timeSec);
+
+      // Checkered finish line across the river
+      this._drawFinishLine(ctx);
+
+      // Floating turn buoys
+      this._drawBuoys(ctx, timeSec);
+    }
+
+    drawForeground(ctx, timeSec) {
+      // Overhead Start/Finish racing arch spanning the river
+      const f = this.samples[this.finishIndex];
       ctx.save();
-      ctx.strokeStyle = "rgba(125, 211, 252, 0.08)";
-      ctx.lineWidth = 2;
-      const offset = (timeSec * 18) % 60;
-      for (let x = -60 + offset; x < this.width + 60; x += 60) {
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.angle);
+
+      const postOffset = this.halfWidth + 10;
+
+      // Subtle gantry shadow cast onto the river surface
+      ctx.fillStyle = "rgba(3, 18, 28, 0.22)";
+      ctx.fillRect(-5, -postOffset, 18, postOffset * 2);
+
+      // Gantry support towers on both riverbanks
+      [-postOffset, postOffset].forEach((yPos) => {
+        ctx.fillStyle = "#334155";
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x - 30, this.height);
+        ctx.arc(0, yPos, 6.5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
-      }
+      });
+
+      // Overhead truss banner spanning the river
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-7, -postOffset, 14, postOffset * 2);
+
+      // Checkered/amber racing trim on banner
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(-5, -postOffset + 4, 3, postOffset * 2 - 8);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(2, -postOffset + 4, 3, postOffset * 2 - 8);
+
+      // Center illuminated banner plaque
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-10, -44, 20, 88);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-10, -44, 20, 88);
+
+      // Rotating text on overhead arch
+      ctx.save();
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "800 9px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("START / FINISH", 0, 0);
       ctx.restore();
 
-      const pathTrace = () => {
+      // Blinking beacon lights on gantry towers
+      const beaconOn = Math.sin(timeSec * 5) > 0;
+      [-postOffset, postOffset].forEach((yPos) => {
+        ctx.fillStyle = beaconOn ? "#fde047" : "#f59e0b";
         ctx.beginPath();
-        this.samples.forEach((s, i) => {
-          if (i === 0) ctx.moveTo(s.x, s.y);
-          else ctx.lineTo(s.x, s.y);
-        });
-        ctx.closePath();
-      };
+        ctx.arc(0, yPos, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
 
-      // Outer shoreline / sandy banks
+      ctx.restore();
+    }
+
+    _sampleAt(floatIdx) {
+      const total = this.samples.length;
+      const wrapped = ((floatIdx % total) + total) % total;
+      const idx0 = Math.floor(wrapped);
+      const idx1 = (idx0 + 1) % total;
+      const frac = wrapped - idx0;
+      const a = this.samples[idx0];
+      const b = this.samples[idx1];
+      return {
+        x: a.x + (b.x - a.x) * frac,
+        y: a.y + (b.y - a.y) * frac,
+        nx: a.nx + (b.nx - a.nx) * frac,
+        ny: a.ny + (b.ny - a.ny) * frac
+      };
+    }
+
+    _drawFlowingWater(ctx, timeSec) {
+      const total = this.samples.length;
+
+      // Clip flowing water effects cleanly inside the river channel
       ctx.save();
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
 
-      // Grassy outer rim
-      pathTrace();
-      ctx.strokeStyle = "#2d6a4f";
-      ctx.lineWidth = (this.halfWidth + 28) * 2;
-      ctx.stroke();
+      // Left & right shoreline foam lines
+      [-1, 1].forEach((side) => {
+        const waveShift = Math.sin(timeSec * 2.2 + side) * 1.2;
+        const offset = this.halfWidth - 3 + waveShift;
+        ctx.beginPath();
+        for (let i = 0; i < total; i++) {
+          const s = this.samples[i];
+          const px = s.x + s.nx * side * offset;
+          const py = s.y + s.ny * side * offset;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.setLineDash([14, 18]);
+        ctx.lineDashOffset = -timeSec * 20;
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
 
-      // Sandbank edge
-      pathTrace();
-      ctx.strokeStyle = "#e9c46a";
-      ctx.lineWidth = (this.halfWidth + 11) * 2;
-      ctx.stroke();
+      // Flowing current ribbons gliding downstream along the spline
+      for (let i = 0; i < this.flowRibbons.length; i++) {
+        const r = this.flowRibbons[i];
+        const head = (r.baseIndex + timeSec * r.speed) % total;
+        ctx.beginPath();
+        for (let seg = 0; seg <= r.lengthSamples; seg++) {
+          const s = this._sampleAt(head + seg);
+          const wobble = Math.sin(timeSec * 2.5 + i + seg * 0.6) * 2.5;
+          const px = s.x + s.nx * (r.laneOffset + wobble);
+          const py = s.y + s.ny * (r.laneOffset + wobble);
+          if (seg === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = `rgba(165, 243, 252, ${r.alpha})`;
+        ctx.lineWidth = r.width;
+        ctx.stroke();
+      }
 
-      // Shallow turquoise edge
-      pathTrace();
-      ctx.strokeStyle = "#168aad";
-      ctx.lineWidth = (this.halfWidth + 2) * 2;
-      ctx.stroke();
-
-      // Main racing water channel
-      pathTrace();
-      ctx.strokeStyle = "#0b6e99";
-      ctx.lineWidth = this.halfWidth * 2;
-      ctx.stroke();
-
-      // Center racing line subtle current
-      pathTrace();
-      ctx.setLineDash([14, 18]);
-      ctx.lineDashOffset = -timeSec * 36;
-      ctx.strokeStyle = "rgba(186, 230, 253, 0.22)";
-      ctx.lineWidth = 3;
+      // Subtle center current chevrons / flow line
+      this._traceCenterline(ctx);
+      ctx.setLineDash([12, 26]);
+      ctx.lineDashOffset = -timeSec * 42;
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.16)";
+      ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Sunlit water sparkles
+      for (let i = 0; i < this.sparkles.length; i++) {
+        const sp = this.sparkles[i];
+        const glow = Math.max(0, Math.sin(timeSec * sp.speed + sp.phase));
+        if (glow > 0.45) {
+          const alpha = (glow - 0.45) * 0.9;
+          ctx.fillStyle = `rgba(240, 249, 255, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.size * glow, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       ctx.restore();
-
-      // Central harbor island palms & lighthouse marker
-      this._drawIslandDecor(ctx, timeSec);
-
-      // Boost pads
-      this._drawBoostPads(ctx, timeSec);
-
-      // Finish line
-      this._drawFinishLine(ctx);
-
-      // Floating buoys
-      this._drawBuoys(ctx, timeSec);
     }
 
-    _drawIslandDecor(ctx, timeSec) {
-      // Harbor island rocks/trees
-      this.trees.forEach((t) => {
+    _drawReeds(ctx, timeSec) {
+      for (let i = 0; i < this.reeds.length; i++) {
+        const r = this.reeds[i];
+        const sway = Math.sin(timeSec * 2.1 + r.phase) * 2.5;
+
+        // Optional floating lily pad near calm bank
+        if (r.hasLily) {
+          const lx = r.x + r.lilyOffsetX;
+          const ly = r.y + r.lilyOffsetY + Math.sin(timeSec * 1.8 + r.phase) * 0.8;
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(r.lilyAngle);
+          ctx.fillStyle = "#34a068";
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, 5.2, 0.25, Math.PI * 2 - 0.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Swaying reed blades
         ctx.save();
-        ctx.translate(t.x, t.y);
-        ctx.fillStyle = "rgba(0, 0, 0, 0.2)";
-        ctx.beginPath();
-        ctx.arc(4, 5, t.r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#40916c";
-        ctx.beginPath();
-        ctx.arc(0, 0, t.r, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#52b788";
-        ctx.beginPath();
-        ctx.arc(-3, -3, t.r * 0.65, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.strokeStyle = "#40916c";
+        ctx.lineWidth = 1.6;
+        for (let b = 0; b < r.blades; b++) {
+          const spread = (b - (r.blades - 1) / 2) * 3.2;
+          ctx.beginPath();
+          ctx.moveTo(r.x + spread * 0.5, r.y);
+          ctx.quadraticCurveTo(
+            r.x + spread + sway * 0.5,
+            r.y - 6,
+            r.x + spread * 1.4 + sway,
+            r.y - 11
+          );
+          ctx.stroke();
+        }
         ctx.restore();
-      });
+      }
+    }
 
-      // Lighthouse in middle of central island
+    _drawLighthouse(ctx, timeSec) {
       const lx = 560;
-      const ly = 325;
+      const ly = 318;
       ctx.save();
       ctx.translate(lx, ly);
+
+      // Stone base plaza
+      ctx.fillStyle = "#cbd5e1";
+      ctx.beginPath();
+      ctx.arc(0, 0, 21, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.fillStyle = "rgba(0,0,0,0.28)";
       ctx.beginPath();
-      ctx.arc(5, 6, 17, 0, Math.PI * 2);
+      ctx.arc(5, 6, 16, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#f8fafc";
@@ -310,19 +978,45 @@
       ctx.fill();
 
       // Rotating lighthouse beam
-      const beamAngle = timeSec * 1.1;
-      ctx.rotate(beamAngle);
-      const grad = ctx.createLinearGradient(0, 0, 68, 0);
-      grad.addColorStop(0, "rgba(253, 224, 71, 0.35)");
+      ctx.rotate(timeSec * 1.05);
+      const grad = ctx.createLinearGradient(0, 0, 76, 0);
+      grad.addColorStop(0, "rgba(253, 224, 71, 0.36)");
       grad.addColorStop(1, "rgba(253, 224, 71, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(68, -18);
-      ctx.lineTo(68, 18);
+      ctx.lineTo(76, -20);
+      ctx.lineTo(76, 20);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
+    }
+
+    _drawFlags(ctx, timeSec) {
+      for (let i = 0; i < this.flags.length; i++) {
+        const fl = this.flags[i];
+        const wave = Math.sin(timeSec * 6.5 + fl.phase) * 3;
+        ctx.save();
+        ctx.translate(fl.x, fl.y);
+
+        // Flagpole shadow & pole
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -16);
+        ctx.stroke();
+
+        // Fluttering pennant
+        ctx.fillStyle = fl.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.quadraticCurveTo(7, -15 + wave * 0.4, 14, -13 + wave);
+        ctx.lineTo(0, -9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     _drawBoostPads(ctx, timeSec) {
@@ -332,12 +1026,12 @@
         ctx.translate(pad.x, pad.y);
         ctx.rotate(pad.angle);
 
-        ctx.fillStyle = `rgba(34, 211, 238, ${0.22 * pulse})`;
+        ctx.fillStyle = `rgba(34, 211, 238, ${0.24 * pulse})`;
         ctx.beginPath();
         ctx.ellipse(0, 0, 24, 15, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = `rgba(165, 243, 252, ${0.9 * pulse})`;
+        ctx.strokeStyle = `rgba(165, 243, 252, ${0.92 * pulse})`;
         ctx.lineWidth = 3;
         for (let c = -8; c <= 8; c += 8) {
           ctx.beginPath();
@@ -370,35 +1064,23 @@
           );
         }
       }
-
-      // Start/finish marker buoys on edges
-      [-this.halfWidth - 4, this.halfWidth + 4].forEach((yOff) => {
-        ctx.fillStyle = "#f59e0b";
-        ctx.beginPath();
-        ctx.arc(0, yOff, 7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      });
       ctx.restore();
     }
 
     _drawBuoys(ctx, timeSec) {
       this.buoys.forEach((b, idx) => {
         const bob = Math.sin(timeSec * 3.5 + idx) * 1.5;
+        const ringPulse = 1 + 0.12 * Math.sin(timeSec * 3.5 + idx);
         ctx.save();
         ctx.translate(b.x, b.y + bob);
 
-        // Water ring
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.35)";
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(0, 0, b.radius + 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, (b.radius + 4) * ringPulse, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Buoy body
-        ctx.fillStyle = "#f97316";
+        ctx.fillStyle = b.color;
         ctx.beginPath();
         ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
         ctx.fill();

@@ -1,17 +1,19 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>2D Boat Racing</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
+
 <body>
   <main class="game-shell">
     <header class="top-bar">
       <div class="brand">
         <span class="brand-badge">REGATTA 2D</span>
-        <h1>Harbor Sprint</h1>
+        <h1>River Sprint</h1>
       </div>
       <div class="controls-hint" aria-label="Controls">
         <span><kbd>W</kbd>/<kbd>↑</kbd> Throttle</span>
@@ -27,10 +29,11 @@
 
       <div id="overlay" class="overlay">
         <div class="overlay-card">
-          <p class="eyebrow">SINGLE-SCREEN WATER CIRCUIT</p>
+          <p class="eyebrow">SINGLE-SCREEN RIVER CIRCUIT</p>
           <h2 id="overlayTitle">Ready to Race?</h2>
           <p id="overlaySubtitle" class="subtitle">
-            Complete 3 laps around the harbor island ahead of the rival boats. Stay off the sandbanks and hit boost pads!
+            Complete 3 laps down the flowing river circuit ahead of the rival boats. Stay off the riverbanks and hit
+            boost currents!
           </p>
           <div id="resultsList" class="results-list hidden"></div>
           <button id="startBtn" class="primary-btn" type="button">Start Race</button>
@@ -43,4 +46,5 @@
   <script defer src="js/boat.js"></script>
   <script defer src="js/game.js"></script>
 </body>
+
 </html>

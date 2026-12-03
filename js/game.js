@@ -153,7 +153,7 @@
 
       this.overlayTitle.textContent =
         playerRank === 1 ? "Victory!" : `Finished ${ordinal(playerRank)}!`;
-      this.overlaySubtitle.textContent = `You completed the ${TOTAL_LAPS}-lap harbor circuit in ${formatTime(
+      this.overlaySubtitle.textContent = `You completed the ${TOTAL_LAPS}-lap river circuit in ${formatTime(
         this.player.finishTime || this.raceTime
       )}.`;
 
@@ -235,6 +235,9 @@
       for (let i = 0; i < this.boats.length; i++) {
         this.boats[i].draw(ctx);
       }
+
+      // Overhead Start/Finish racing gantry above boats
+      this.track.drawForeground(ctx, this.ambientTime);
 
       // In-canvas HUD
       this._drawHUD(ctx);
