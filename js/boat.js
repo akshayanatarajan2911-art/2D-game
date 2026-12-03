@@ -184,16 +184,27 @@
       const targetIdx = (this.lastSampleIdx + lookAhead) % total;
       const target = track.samples[targetIdx];
 
-      // Steer around upcoming moving gates toward the wider open lane
+      // Steer around upcoming moving gates or floating obstacles
       let laneOffset = this.aiLaneOffset;
+      let nearestAhead = Infinity;
+
       for (let i = 0; i < track.movingGates.length; i++) {
         const g = track.movingGates[i];
         const aheadDist = (g.sampleIdx - this.lastSampleIdx + total) % total;
-        if (aheadDist > 0 && aheadDist <= 14) {
+        if (aheadDist > 0 && aheadDist <= 14 && aheadDist < nearestAhead) {
           const gs = track.samples[g.sampleIdx];
           const gateLat = (g.x - gs.x) * gs.nx + (g.y - gs.y) * gs.ny;
           laneOffset = gateLat >= 0 ? -36 : 36;
-          break;
+          nearestAhead = aheadDist;
+        }
+      }
+
+      for (let i = 0; i < track.obstacles.length; i++) {
+        const ob = track.obstacles[i];
+        const aheadDist = (ob.sampleIdx - this.lastSampleIdx + total) % total;
+        if (aheadDist > 0 && aheadDist <= 12 && aheadDist < nearestAhead) {
+          laneOffset = ob.offset >= 0 ? -28 : 28;
+          nearestAhead = aheadDist;
         }
       }
 
@@ -247,60 +258,98 @@
       // Buoy collisions
       for (let i = 0; i < track.buoys.length; i++) {
         const b = track.buoys[i];
-        const dx = this.x - b.x;
-        const dy = this.y - b.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = this.radius + b.radius;
-        if (dist < minDist && dist > 0.001) {
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const overlap = minDist - dist;
-          this.x += nx * overlap;
-          this.y += ny * overlap;
-
-          const vn = this.vx * nx + this.vy * ny;
-          if (vn < 0) {
-            this.vx -= nx * vn * 1.5;
-            this.vy -= ny * vn * 1.5;
-            this.vx *= 0.82;
-            this.vy *= 0.82;
-          }
-        }
+        this._resolveCircleCollision(b.x, b.y, b.radius, 1.5, 0.82);
       }
 
       // Moving gate capsule collisions
       for (let i = 0; i < track.movingGates.length; i++) {
         const g = track.movingGates[i];
-        const abx = g.p2x - g.p1x;
-        const aby = g.p2y - g.p1y;
-        const abLenSq = abx * abx + aby * aby || 1;
-        const t = Math.max(
-          0,
-          Math.min(1, ((this.x - g.p1x) * abx + (this.y - g.p1y) * aby) / abLenSq)
+        this._resolveSegmentCollision(
+          g.p1x,
+          g.p1y,
+          g.p2x,
+          g.p2y,
+          g.radius,
+          g.vx,
+          g.vy,
+          1.45,
+          0.84
         );
-        const cx = g.p1x + abx * t;
-        const cy = g.p1y + aby * t;
-        const dx = this.x - cx;
-        const dy = this.y - cy;
-        const dist = Math.hypot(dx, dy);
-        const minDist = this.radius + g.radius;
+      }
 
-        if (dist < minDist && dist > 0.001) {
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const overlap = minDist - dist;
-          this.x += nx * overlap;
-          this.y += ny * overlap;
+      // Floating obstacle collisions (wooden logs, rocks, barriers)
+      for (let i = 0; i < track.obstacles.length; i++) {
+        const ob = track.obstacles[i];
+        if (ob.kind === "rock") {
+          this._resolveCircleCollision(ob.x, ob.y, ob.radius, 1.5, 0.78);
+        } else {
+          this._resolveSegmentCollision(
+            ob.p1x,
+            ob.p1y,
+            ob.p2x,
+            ob.p2y,
+            ob.radius,
+            0,
+            0,
+            1.4,
+            0.82
+          );
+        }
+      }
+    }
 
-          const rvx = this.vx - g.vx;
-          const rvy = this.vy - g.vy;
-          const vn = rvx * nx + rvy * ny;
-          if (vn < 0) {
-            this.vx -= nx * vn * 1.45;
-            this.vy -= ny * vn * 1.45;
-            this.vx *= 0.84;
-            this.vy *= 0.84;
-          }
+    _resolveCircleCollision(cx, cy, radius, restitution, damp) {
+      const dx = this.x - cx;
+      const dy = this.y - cy;
+      const dist = Math.hypot(dx, dy);
+      const minDist = this.radius + radius;
+      if (dist < minDist && dist > 0.001) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+        this.x += nx * overlap;
+        this.y += ny * overlap;
+
+        const vn = this.vx * nx + this.vy * ny;
+        if (vn < 0) {
+          this.vx -= nx * vn * restitution;
+          this.vy -= ny * vn * restitution;
+          this.vx *= damp;
+          this.vy *= damp;
+        }
+      }
+    }
+
+    _resolveSegmentCollision(p1x, p1y, p2x, p2y, radius, ovx, ovy, restitution, damp) {
+      const abx = p2x - p1x;
+      const aby = p2y - p1y;
+      const abLenSq = abx * abx + aby * aby || 1;
+      const t = Math.max(
+        0,
+        Math.min(1, ((this.x - p1x) * abx + (this.y - p1y) * aby) / abLenSq)
+      );
+      const cx = p1x + abx * t;
+      const cy = p1y + aby * t;
+      const dx = this.x - cx;
+      const dy = this.y - cy;
+      const dist = Math.hypot(dx, dy);
+      const minDist = this.radius + radius;
+
+      if (dist < minDist && dist > 0.001) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+        this.x += nx * overlap;
+        this.y += ny * overlap;
+
+        const rvx = this.vx - ovx;
+        const rvy = this.vy - ovy;
+        const vn = rvx * nx + rvy * ny;
+        if (vn < 0) {
+          this.vx -= nx * vn * restitution;
+          this.vy -= ny * vn * restitution;
+          this.vx *= damp;
+          this.vy *= damp;
         }
       }
     }

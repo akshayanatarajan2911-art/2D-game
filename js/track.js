@@ -76,6 +76,7 @@
       this.boostPads = this._buildBoostPads();
       this.currentZones = this._buildCurrentZones();
       this.movingGates = this._buildMovingGates();
+      this.obstacles = this._buildObstacles();
       this.buoys = this._buildBuoys();
       this.trees = this._buildTrees();
       this.rocks = this._buildRocks();
@@ -290,6 +291,90 @@
           g.p2y = g.y + g.halfSpan;
         }
       }
+
+      // Gently drift/rock floating wooden logs and barriers in the river current
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const ob = this.obstacles[i];
+        if (ob.kind === "rock") continue;
+
+        const bob = Math.sin(timeSec * ob.bobSpeed + ob.phase) * ob.bobAmp;
+        const swayAngle =
+          ob.baseAngle + Math.sin(timeSec * 0.9 + ob.phase) * 0.08;
+        ob.x = ob.baseX + ob.nx * bob;
+        ob.y = ob.baseY + ob.ny * bob;
+        ob.angle = swayAngle;
+        const cos = Math.cos(swayAngle);
+        const sin = Math.sin(swayAngle);
+        ob.p1x = ob.x - cos * ob.halfSpan;
+        ob.p1y = ob.y - sin * ob.halfSpan;
+        ob.p2x = ob.x + cos * ob.halfSpan;
+        ob.p2y = ob.y + sin * ob.halfSpan;
+      }
+    }
+
+    _buildObstacles() {
+      const total = this.samples.length;
+      const specs = [
+        // Floating wooden logs
+        { kind: "log", frac: 0.24, offset: 28, halfSpan: 17, radius: 6, tilt: 0.85, phase: 0.4 },
+        { kind: "log", frac: 0.62, offset: -26, halfSpan: 18, radius: 6, tilt: -0.75, phase: 2.1 },
+        { kind: "log", frac: 0.775, offset: 28, halfSpan: 16, radius: 6, tilt: 0.95, phase: 4.2 },
+        // River rocks (jagged boulders in the water)
+        { kind: "rock", frac: 0.40, offset: -30, radius: 13, phase: 0.8 },
+        { kind: "rock", frac: 0.53, offset: 32, radius: 12, phase: 2.6 },
+        { kind: "rock", frac: 0.68, offset: 32, radius: 13, phase: 4.0 },
+        // Floating marine barriers
+        { kind: "barrier", frac: 0.125, offset: 34, halfSpan: 19, radius: 6.5, tilt: 1.25, phase: 1.3 },
+        { kind: "barrier", frac: 0.37, offset: 28, halfSpan: 18, radius: 6.5, tilt: 1.15, phase: 3.1 }
+      ];
+
+      return specs.map((spec, idx) => {
+        const sampleIdx = Math.floor(total * spec.frac);
+        const s = this.samples[sampleIdx];
+        const baseX = s.x + s.nx * spec.offset;
+        const baseY = s.y + s.ny * spec.offset;
+        const baseAngle = s.angle + (spec.tilt || 0);
+        const halfSpan = spec.halfSpan || 0;
+
+        // Precompute jagged rock polygon vertices
+        let poly = null;
+        if (spec.kind === "rock") {
+          const pts = 7;
+          poly = [];
+          for (let p = 0; p < pts; p++) {
+            const a = (p / pts) * Math.PI * 2 + spec.phase;
+            const r = spec.radius * (0.82 + ((p * 37 + idx * 13) % 5) * 0.065);
+            poly.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+          }
+        }
+
+        return {
+          id: `obs-${idx + 1}`,
+          kind: spec.kind,
+          sampleIdx,
+          offset: spec.offset,
+          baseX,
+          baseY,
+          x: baseX,
+          y: baseY,
+          tx: s.tx,
+          ty: s.ty,
+          nx: s.nx,
+          ny: s.ny,
+          baseAngle,
+          angle: baseAngle,
+          halfSpan,
+          radius: spec.radius,
+          bobSpeed: spec.kind === "log" ? 1.5 : 1.8,
+          bobAmp: spec.kind === "log" ? 4.5 : 2.5,
+          phase: spec.phase,
+          p1x: baseX,
+          p1y: baseY,
+          p2x: baseX,
+          p2y: baseY,
+          poly
+        };
+      });
     }
 
     _buildBuoys() {
@@ -978,6 +1063,9 @@
       // Checkered finish line across the river
       this._drawFinishLine(ctx);
 
+      // Floating river obstacles (wooden logs, rocks, barriers)
+      this._drawObstacles(ctx, timeSec);
+
       // Moving horizontal & vertical river gates
       this._drawMovingGates(ctx, timeSec);
 
@@ -1587,6 +1675,207 @@
 
         ctx.restore();
       }
+    }
+
+    _drawObstacles(ctx, timeSec) {
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const ob = this.obstacles[i];
+        if (ob.kind === "log") {
+          this._drawLogObstacle(ctx, ob, timeSec);
+        } else if (ob.kind === "rock") {
+          this._drawRockObstacle(ctx, ob, timeSec);
+        } else {
+          this._drawBarrierObstacle(ctx, ob, timeSec);
+        }
+      }
+    }
+
+    _drawLogObstacle(ctx, ob, timeSec) {
+      const ripple = 0.28 + 0.1 * Math.sin(timeSec * 3 + ob.phase);
+      ctx.save();
+      ctx.translate(ob.x, ob.y);
+      ctx.rotate(ob.angle);
+
+      // Water ripple around floating log
+      ctx.strokeStyle = `rgba(224, 242, 254, ${ripple})`;
+      ctx.lineWidth = 2;
+      drawRoundRect(
+        ctx,
+        -ob.halfSpan - 3,
+        -ob.radius - 2,
+        ob.halfSpan * 2 + 6,
+        ob.radius * 2 + 4,
+        ob.radius + 2
+      );
+      ctx.stroke();
+
+      // Drop shadow on water
+      ctx.fillStyle = "rgba(3, 18, 28, 0.3)";
+      drawRoundRect(
+        ctx,
+        -ob.halfSpan + 2,
+        -ob.radius + 3,
+        ob.halfSpan * 2,
+        ob.radius * 2,
+        4
+      );
+      ctx.fill();
+
+      // Bark body
+      ctx.fillStyle = "#78350f";
+      ctx.strokeStyle = "#451a03";
+      ctx.lineWidth = 1.4;
+      drawRoundRect(
+        ctx,
+        -ob.halfSpan,
+        -ob.radius,
+        ob.halfSpan * 2,
+        ob.radius * 2,
+        3
+      );
+      ctx.fill();
+      ctx.stroke();
+
+      // Wood bark texture streaks & knot
+      ctx.strokeStyle = "#92400e";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-ob.halfSpan + 4, -2);
+      ctx.lineTo(ob.halfSpan - 5, -2);
+      ctx.moveTo(-ob.halfSpan + 6, 2.2);
+      ctx.lineTo(ob.halfSpan - 4, 2.2);
+      ctx.stroke();
+
+      // Small branch stub
+      ctx.fillStyle = "#78350f";
+      ctx.fillRect(-3, -ob.radius - 3, 5, 4);
+
+      // Cut timber ends
+      [-ob.halfSpan + 1.5, ob.halfSpan - 1.5].forEach((endX) => {
+        ctx.fillStyle = "#fcd34d";
+        ctx.beginPath();
+        ctx.ellipse(endX, 0, 2.2, ob.radius - 1.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#b45309";
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      });
+
+      ctx.restore();
+    }
+
+    _drawRockObstacle(ctx, ob, timeSec) {
+      const pulse = 1 + 0.12 * Math.sin(timeSec * 3.2 + ob.phase);
+      ctx.save();
+      ctx.translate(ob.x, ob.y);
+
+      // Whitewater foam ring around rock base
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, (ob.radius + 3) * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Underwater shadow
+      ctx.fillStyle = "rgba(3, 18, 28, 0.34)";
+      ctx.beginPath();
+      ob.poly.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x + 3, pt.y + 4);
+        else ctx.lineTo(pt.x + 3, pt.y + 4);
+      });
+      ctx.closePath();
+      ctx.fill();
+
+      // Main slate boulder polygon
+      ctx.fillStyle = "#64748b";
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ob.poly.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Upper sunlit rock facet
+      ctx.fillStyle = "#94a3b8";
+      ctx.beginPath();
+      ctx.arc(-ob.radius * 0.22, -ob.radius * 0.24, ob.radius * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Green river moss patch
+      ctx.fillStyle = "#40916c";
+      ctx.beginPath();
+      ctx.arc(ob.radius * 0.25, -ob.radius * 0.15, ob.radius * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    _drawBarrierObstacle(ctx, ob, timeSec) {
+      const glow = 0.7 + 0.3 * Math.sin(timeSec * 4 + ob.phase);
+      ctx.save();
+      ctx.translate(ob.x, ob.y);
+      ctx.rotate(ob.angle);
+
+      // Water ripple around barrier pontoon
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.3)";
+      ctx.lineWidth = 2;
+      drawRoundRect(
+        ctx,
+        -ob.halfSpan - 3,
+        -ob.radius - 2,
+        ob.halfSpan * 2 + 6,
+        ob.radius * 2 + 4,
+        ob.radius + 2
+      );
+      ctx.stroke();
+
+      // Shadow
+      ctx.fillStyle = "rgba(3, 18, 28, 0.3)";
+      drawRoundRect(
+        ctx,
+        -ob.halfSpan + 2,
+        -ob.radius + 3,
+        ob.halfSpan * 2,
+        ob.radius * 2,
+        5
+      );
+      ctx.fill();
+
+      // Steel spine bar
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-ob.halfSpan, -2, ob.halfSpan * 2, 4);
+
+      // Alternating orange & white floating pontoon segments
+      const segments = 4;
+      const segW = (ob.halfSpan * 2) / segments;
+      for (let s = 0; s < segments; s++) {
+        const sx = -ob.halfSpan + s * segW + 1;
+        ctx.fillStyle = s % 2 === 0 ? "#f97316" : "#f8fafc";
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.2;
+        drawRoundRect(ctx, sx, -ob.radius + 1, segW - 2, (ob.radius - 1) * 2, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // End anchor buoys with amber beacon dots
+      [-ob.halfSpan, ob.halfSpan].forEach((endX) => {
+        ctx.fillStyle = "#334155";
+        ctx.beginPath();
+        ctx.arc(endX, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = `rgba(253, 224, 71, ${glow})`;
+        ctx.beginPath();
+        ctx.arc(endX, 0, 2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.restore();
     }
   }
 
