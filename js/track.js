@@ -74,10 +74,13 @@
       this.samples = this._buildSamples();
       this.finishIndex = this._findFinishIndex();
       this.checkpoints = this._buildCheckpoints();
+      this.difficulty = "medium";
+      this.currentScale = 1;
+      this._lastUpdateTime = 0;
       this.boostPads = this._buildBoostPads();
       this.currentZones = this._buildCurrentZones();
-      this.movingGates = this._buildMovingGates();
-      this.obstacles = this._buildObstacles();
+      this.movingGates = this._buildMovingGates("medium");
+      this.obstacles = this._buildObstacles("medium");
       this.buoys = this._buildBuoys();
       this.trees = this._buildTrees();
       this.rocks = this._buildRocks();
@@ -88,6 +91,17 @@
 
       this.staticBgCanvas = this._renderStaticBackground();
       this.update(0);
+    }
+
+    setDifficulty(level) {
+      const normalized =
+        level === "easy" || level === "hard" ? level : "medium";
+      this.difficulty = normalized;
+      this.currentScale =
+        normalized === "easy" ? 0.65 : normalized === "hard" ? 1.38 : 1;
+      this.movingGates = this._buildMovingGates(normalized);
+      this.obstacles = this._buildObstacles(normalized);
+      this.update(this._lastUpdateTime || 0);
     }
 
     _buildSamples() {
@@ -250,16 +264,28 @@
       };
     }
 
-    _buildMovingGates() {
+    _buildMovingGates(difficulty = "medium") {
       const total = this.samples.length;
-      const specs = [
-        // Horizontal gates moving left <-> right across vertical river stretches
-        { frac: 0.335, axis: "horizontal", amplitude: 38, speed: 1.85, phase: 0.2 },
-        { frac: 0.895, axis: "horizontal", amplitude: 34, speed: 2.05, phase: 2.4 },
-        // Vertical gates moving up <-> down across horizontal river stretches
-        { frac: 0.46, axis: "vertical", amplitude: 36, speed: 1.95, phase: 1.1 },
-        { frac: 0.95, axis: "vertical", amplitude: 35, speed: 1.75, phase: 3.6 }
-      ];
+      const presets = {
+        easy: [
+          { frac: 0.335, axis: "horizontal", amplitude: 30, speed: 1.35, phase: 0.2 },
+          { frac: 0.95, axis: "vertical", amplitude: 30, speed: 1.3, phase: 2.1 }
+        ],
+        medium: [
+          { frac: 0.335, axis: "horizontal", amplitude: 38, speed: 1.85, phase: 0.2 },
+          { frac: 0.895, axis: "horizontal", amplitude: 34, speed: 2.05, phase: 2.4 },
+          { frac: 0.46, axis: "vertical", amplitude: 36, speed: 1.95, phase: 1.1 },
+          { frac: 0.95, axis: "vertical", amplitude: 35, speed: 1.75, phase: 3.6 }
+        ],
+        hard: [
+          { frac: 0.335, axis: "horizontal", amplitude: 41, speed: 2.55, phase: 0.2 },
+          { frac: 0.895, axis: "horizontal", amplitude: 39, speed: 2.75, phase: 2.4 },
+          { frac: 0.46, axis: "vertical", amplitude: 40, speed: 2.65, phase: 1.1 },
+          { frac: 0.65, axis: "vertical", amplitude: 38, speed: 2.5, phase: 2.8 },
+          { frac: 0.95, axis: "vertical", amplitude: 40, speed: 2.45, phase: 3.6 }
+        ]
+      };
+      const specs = presets[difficulty] || presets.medium;
 
       return specs.map((spec, idx) => {
         const sampleIdx = Math.floor(total * spec.frac);
@@ -291,6 +317,7 @@
     }
 
     update(timeSec) {
+      this._lastUpdateTime = timeSec;
       for (let i = 0; i < this.movingGates.length; i++) {
         const g = this.movingGates[i];
         const theta = timeSec * g.speed + g.phase;
@@ -359,21 +386,42 @@
       }
     }
 
-    _buildObstacles() {
+    _buildObstacles(difficulty = "medium") {
       const total = this.samples.length;
-      const specs = [
-        // Floating wooden logs
-        { kind: "log", frac: 0.24, offset: 28, halfSpan: 17, radius: 6, tilt: 0.85, phase: 0.4 },
-        { kind: "log", frac: 0.62, offset: -26, halfSpan: 18, radius: 6, tilt: -0.75, phase: 2.1 },
-        { kind: "log", frac: 0.775, offset: 28, halfSpan: 16, radius: 6, tilt: 0.95, phase: 4.2 },
-        // River rocks (jagged boulders in the water)
-        { kind: "rock", frac: 0.40, offset: -30, radius: 13, phase: 0.8 },
-        { kind: "rock", frac: 0.53, offset: 32, radius: 12, phase: 2.6 },
-        { kind: "rock", frac: 0.68, offset: 32, radius: 13, phase: 4.0 },
-        // Floating marine barriers
-        { kind: "barrier", frac: 0.125, offset: 34, halfSpan: 19, radius: 6.5, tilt: 1.25, phase: 1.3 },
-        { kind: "barrier", frac: 0.37, offset: 28, halfSpan: 18, radius: 6.5, tilt: 1.15, phase: 3.1 }
-      ];
+      const presets = {
+        easy: [
+          { kind: "log", frac: 0.24, offset: 32, halfSpan: 15, radius: 6, tilt: 0.8, phase: 0.4 },
+          { kind: "log", frac: 0.62, offset: -30, halfSpan: 15, radius: 6, tilt: -0.75, phase: 2.1 },
+          { kind: "rock", frac: 0.40, offset: -34, radius: 11, phase: 0.8 },
+          { kind: "barrier", frac: 0.125, offset: 36, halfSpan: 17, radius: 6.5, tilt: 1.25, phase: 1.3 }
+        ],
+        medium: [
+          { kind: "log", frac: 0.24, offset: 28, halfSpan: 17, radius: 6, tilt: 0.85, phase: 0.4 },
+          { kind: "log", frac: 0.62, offset: -26, halfSpan: 18, radius: 6, tilt: -0.75, phase: 2.1 },
+          { kind: "log", frac: 0.775, offset: 28, halfSpan: 16, radius: 6, tilt: 0.95, phase: 4.2 },
+          { kind: "rock", frac: 0.40, offset: -30, radius: 13, phase: 0.8 },
+          { kind: "rock", frac: 0.53, offset: 32, radius: 12, phase: 2.6 },
+          { kind: "rock", frac: 0.68, offset: 32, radius: 13, phase: 4.0 },
+          { kind: "barrier", frac: 0.125, offset: 34, halfSpan: 19, radius: 6.5, tilt: 1.25, phase: 1.3 },
+          { kind: "barrier", frac: 0.37, offset: 28, halfSpan: 18, radius: 6.5, tilt: 1.15, phase: 3.1 }
+        ],
+        hard: [
+          { kind: "barrier", frac: 0.08, offset: -30, halfSpan: 19, radius: 6.5, tilt: 1.2, phase: 0.5 },
+          { kind: "barrier", frac: 0.125, offset: 34, halfSpan: 20, radius: 6.5, tilt: 1.25, phase: 1.3 },
+          { kind: "log", frac: 0.215, offset: -24, halfSpan: 18, radius: 6, tilt: -0.7, phase: 1.7 },
+          { kind: "log", frac: 0.245, offset: 28, halfSpan: 18, radius: 6, tilt: 0.85, phase: 0.4 },
+          { kind: "barrier", frac: 0.37, offset: 28, halfSpan: 19, radius: 6.5, tilt: 1.15, phase: 3.1 },
+          { kind: "rock", frac: 0.40, offset: -30, radius: 14, phase: 0.8 },
+          { kind: "rock", frac: 0.485, offset: 32, radius: 13, phase: 1.9 },
+          { kind: "rock", frac: 0.53, offset: -28, radius: 13, phase: 2.6 },
+          { kind: "barrier", frac: 0.575, offset: 30, halfSpan: 18, radius: 6.5, tilt: 1.1, phase: 2.9 },
+          { kind: "log", frac: 0.62, offset: -26, halfSpan: 18, radius: 6, tilt: -0.75, phase: 2.1 },
+          { kind: "rock", frac: 0.69, offset: 32, radius: 13, phase: 4.0 },
+          { kind: "log", frac: 0.78, offset: 28, halfSpan: 17, radius: 6, tilt: 0.95, phase: 4.2 },
+          { kind: "rock", frac: 0.835, offset: -32, radius: 13, phase: 5.1 }
+        ]
+      };
+      const specs = presets[difficulty] || presets.medium;
 
       return specs.map((spec, idx) => {
         const sampleIdx = Math.floor(total * spec.frac);
@@ -1067,11 +1115,11 @@
       }
 
       return {
-        vx,
-        vy,
-        angularVel,
+        vx: vx * this.currentScale,
+        vy: vy * this.currentScale,
+        angularVel: angularVel * this.currentScale,
         yawAngle,
-        yawStrength,
+        yawStrength: yawStrength * this.currentScale,
         zoneLabel,
         zoneType
       };

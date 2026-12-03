@@ -3,6 +3,39 @@
 
   const TOTAL_LAPS = 3;
 
+  const DIFFICULTY_PRESETS = {
+    easy: {
+      id: "easy",
+      label: "EASY",
+      speedScale: 0.9,
+      accelScale: 0.92,
+      aiSpeedScale: 0.8,
+      maxLives: 4,
+      scoreMultiplier: 1,
+      summary: "Relaxed speed • 2 slow gates • 4 obstacles • 4 lives"
+    },
+    medium: {
+      id: "medium",
+      label: "MEDIUM",
+      speedScale: 1,
+      accelScale: 1,
+      aiSpeedScale: 1,
+      maxLives: 3,
+      scoreMultiplier: 1.25,
+      summary: "Standard speed • 4 moving gates • 8 obstacles • 3 lives"
+    },
+    hard: {
+      id: "hard",
+      label: "HARD",
+      speedScale: 1.14,
+      accelScale: 1.15,
+      aiSpeedScale: 1.15,
+      maxLives: 3,
+      scoreMultiplier: 1.5,
+      summary: "High speed • 5 fast gates • 13 slalom obstacles • 1.5x score"
+    }
+  };
+
   const BOAT_ROSTER = [
     {
       id: "player",
@@ -64,7 +97,13 @@
       this.overlaySubtitle = document.getElementById("overlaySubtitle");
       this.resultsList = document.getElementById("resultsList");
       this.startBtn = document.getElementById("startBtn");
+      this.difficultyBadge = document.getElementById("difficultyBadge");
+      this.difficultyMeta = document.getElementById("difficultyMeta");
+      this.difficultyButtons = Array.from(
+        document.querySelectorAll(".diff-btn")
+      );
 
+      this.difficulty = "medium";
       this.track = new global.Track();
       this.boats = [];
       this.player = null;
@@ -101,16 +140,47 @@
       });
 
       this._bindEvents();
-      this._resetRace();
+      this.setDifficulty("medium");
     }
 
     _bindEvents() {
       this.startBtn.addEventListener("click", () => {
         this.startRace();
       });
+
+      this.difficultyButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.setDifficulty(btn.dataset.difficulty);
+        });
+      });
+    }
+
+    setDifficulty(level) {
+      const preset = DIFFICULTY_PRESETS[level] || DIFFICULTY_PRESETS.medium;
+      this.difficulty = preset.id;
+      this.track.setDifficulty(preset.id);
+
+      this.difficultyButtons.forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.difficulty === preset.id);
+      });
+
+      if (this.difficultyMeta) {
+        this.difficultyMeta.textContent = preset.summary;
+      }
+
+      if (this.difficultyBadge) {
+        this.difficultyBadge.textContent = preset.label;
+        this.difficultyBadge.className = `diff-badge ${preset.id}`;
+      }
+
+      if (this.state === "ready" || this.state === "finished") {
+        this._resetRace();
+      }
     }
 
     _resetRace() {
+      const preset =
+        DIFFICULTY_PRESETS[this.difficulty] || DIFFICULTY_PRESETS.medium;
       const slots = this.track.getStartGridPositions(BOAT_ROSTER.length);
       this.boats = BOAT_ROSTER.map((cfg, idx) => {
         const slot = slots[idx];
@@ -119,7 +189,12 @@
           x: slot.x,
           y: slot.y,
           angle: slot.angle,
-          sampleIdx: slot.sampleIdx
+          sampleIdx: slot.sampleIdx,
+          speedScale: preset.speedScale,
+          accelScale: preset.accelScale,
+          aiSpeedScale: preset.aiSpeedScale,
+          maxLives: preset.maxLives,
+          scoreMultiplier: preset.scoreMultiplier
         });
       });
       this.player = this.boats[0];
@@ -130,6 +205,7 @@
 
     startRace() {
       this.startBtn.blur();
+      this.difficultyButtons.forEach((btn) => btn.blur());
       this._resetRace();
       this.state = "countdown";
       this.overlay.classList.add("hidden");

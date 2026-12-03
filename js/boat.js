@@ -41,6 +41,10 @@
       this.isPlayer = Boolean(options.isPlayer);
       this.aiSkill = options.aiSkill || 0.92;
       this.aiLaneOffset = options.aiLaneOffset || 0;
+      this.speedScale = options.speedScale || 1;
+      this.accelScale = options.accelScale || 1;
+      this.aiSpeedScale = options.aiSpeedScale || 1;
+      this.scoreMultiplier = options.scoreMultiplier || 1;
 
       this.x = options.x;
       this.y = options.y;
@@ -66,8 +70,8 @@
       this.isBoosting = false;
 
       // Race telemetry: score, streak, gates, checkpoints, distance & lives
-      this.maxLives = 3;
-      this.lives = 3;
+      this.maxLives = options.maxLives || 3;
+      this.lives = this.maxLives;
       this.invulnTimer = 0;
       this.distancePx = 0;
       this.score = 0;
@@ -147,8 +151,8 @@
 
       const activeBoost = this.isBoosting || this.padBoostTimer > 0;
       const baseAccel = this.isPlayer
-        ? BOAT_PHYSICS.playerAccel
-        : BOAT_PHYSICS.aiAccel * this.aiSkill;
+        ? BOAT_PHYSICS.playerAccel * this.accelScale
+        : BOAT_PHYSICS.aiAccel * this.aiSkill * this.aiSpeedScale;
       const maxAccel =
         baseAccel * (activeBoost ? BOAT_PHYSICS.boostAccelMult : 1);
 
@@ -224,8 +228,8 @@
       // Cap forward and reverse speeds independently in water-relative space
       const maxForwardSpeed =
         (this.isPlayer
-          ? BOAT_PHYSICS.playerMaxSpeed
-          : BOAT_PHYSICS.aiMaxSpeed * this.aiSkill) *
+          ? BOAT_PHYSICS.playerMaxSpeed * this.speedScale
+          : BOAT_PHYSICS.aiMaxSpeed * this.aiSkill * this.aiSpeedScale) *
         (activeBoost ? BOAT_PHYSICS.boostSpeedMult : 1);
       if (dampedForward > maxForwardSpeed) {
         dampedForward = maxForwardSpeed;
@@ -533,7 +537,9 @@
             if (!this.hitGateIdsThisLap.has(g.id)) {
               this.gatesPassed += 1;
               this.combo = Math.min(5, this.combo + 1);
-              const pts = 100 + (this.combo - 1) * 25;
+              const pts = Math.round(
+                (100 + (this.combo - 1) * 25) * this.scoreMultiplier
+              );
               this.score += pts;
               this.scoreEvents.push({
                 x: this.x,
@@ -559,7 +565,9 @@
               this.checkpointsCompleted += 1;
               this.checkpointTimes.push(raceTime);
               this.combo = Math.min(5, this.combo + 1);
-              const pts = 150 + (this.combo - 1) * 25;
+              const pts = Math.round(
+                (150 + (this.combo - 1) * 25) * this.scoreMultiplier
+              );
               this.score += pts;
               this.scoreEvents.push({
                 x: this.x,
@@ -582,12 +590,13 @@
           if (!this.finished) {
             this.finished = true;
             this.finishTime = raceTime;
-            this.score += 300;
+            const finishPts = Math.round(300 * this.scoreMultiplier);
+            this.score += finishPts;
             if (this.isPlayer) {
               this.scoreEvents.push({
                 x: this.x,
                 y: this.y - 28,
-                text: "+300 FINISH!",
+                text: `+${finishPts} FINISH!`,
                 color: "#4ade80"
               });
             }
@@ -597,12 +606,13 @@
           this.nextCheckpointIdx = 0;
           this.passedGateIdsThisLap.clear();
           this.hitGateIdsThisLap.clear();
-          this.score += 250;
+          const lapPts = Math.round(250 * this.scoreMultiplier);
+          this.score += lapPts;
           if (this.isPlayer) {
             this.scoreEvents.push({
               x: this.x,
               y: this.y - 28,
-              text: "+250 LAP!",
+              text: `+${lapPts} LAP!`,
               color: "#4ade80"
             });
           }

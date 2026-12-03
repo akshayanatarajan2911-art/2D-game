@@ -14,6 +14,7 @@
       <div class="brand">
         <span class="brand-badge">REGATTA 2D</span>
         <h1>River Sprint</h1>
+        <span id="difficultyBadge" class="diff-badge medium">MEDIUM</span>
       </div>
       <div class="controls-hint" aria-label="Controls">
         <span data-control="up"><kbd>W</kbd>/<kbd>↑</kbd> Forward</span>
@@ -37,6 +38,14 @@
             boost currents!
           </p>
           <div id="resultsList" class="results-list hidden"></div>
+          <div class="difficulty-picker" role="group" aria-label="Difficulty level">
+            <button class="diff-btn" type="button" data-difficulty="easy">Easy</button>
+            <button class="diff-btn active" type="button" data-difficulty="medium">Medium</button>
+            <button class="diff-btn" type="button" data-difficulty="hard">Hard</button>
+          </div>
+          <p id="difficultyMeta" class="difficulty-meta">
+            Standard speed • 4 moving gates • 8 obstacles • 3 lives
+          </p>
           <button id="startBtn" class="primary-btn" type="button">Start Race</button>
         </div>
       </div>

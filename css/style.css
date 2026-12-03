@@ -200,6 +200,78 @@ kbd {
   border-bottom: none;
 }
 
+.diff-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.diff-badge.easy {
+  border-color: rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+  background: rgba(34, 197, 94, 0.18);
+}
+
+.diff-badge.hard {
+  border-color: rgba(251, 146, 60, 0.6);
+  color: #fed7aa;
+  background: rgba(249, 115, 22, 0.22);
+}
+
+.difficulty-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.diff-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: all 0.14s ease;
+}
+
+.diff-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+}
+
+.diff-btn.active[data-difficulty="easy"] {
+  color: #052e16;
+  background: linear-gradient(135deg, #4ade80, #22c55e);
+  border-color: #86efac;
+}
+
+.diff-btn.active[data-difficulty="medium"] {
+  color: #031524;
+  background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+  border-color: #7dd3fc;
+}
+
+.diff-btn.active[data-difficulty="hard"] {
+  color: #431407;
+  background: linear-gradient(135deg, #fb923c, #f97316);
+  border-color: #fdba74;
+}
+
+.difficulty-meta {
+  font-size: 0.78rem;
+  color: #93c5fd;
+  margin-bottom: 18px;
+}
+
 .primary-btn {
   appearance: none;
   border: none;
