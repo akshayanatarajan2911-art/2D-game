@@ -90,7 +90,9 @@
   class Game {
     constructor() {
       this.canvas = document.getElementById("gameCanvas");
-      this.ctx = this.canvas.getContext("2d");
+      this.ctx =
+        this.canvas.getContext("2d", { alpha: false }) ||
+        this.canvas.getContext("2d");
 
       this.overlay = document.getElementById("overlay");
       this.overlayTitle = document.getElementById("overlayTitle");
@@ -618,7 +620,10 @@
       }
 
       if (this.state === "ready" || this.state === "finished") {
+        const keepConfetti =
+          this.state === "finished" ? this.victoryConfetti : [];
         this._resetRace();
+        this.victoryConfetti = keepConfetti;
       }
     }
 
@@ -952,9 +957,8 @@
 
     render() {
       const ctx = this.ctx;
-      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-      // Track, water, checkpoints, boost pads, finish line, buoys
+      // Track, water, checkpoints, boost pads, finish line, buoys (full-frame opaque blit)
       this.track.draw(ctx, this.ambientTime, this.player.nextCheckpointIdx);
 
       // Boat wakes underneath boats

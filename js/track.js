@@ -90,7 +90,62 @@
       this.flags = this._buildFlags();
 
       this.staticBgCanvas = this._renderStaticBackground();
+      this._buildCachedPaths();
+      this._cachedBeamGrad = null;
+      this._cachedCrossGrad = null;
+      this._cachedEddyGrad = null;
       this.update(0);
+    }
+
+    _buildCachedPaths() {
+      if (typeof Path2D === "undefined") {
+        this.centerlinePath = null;
+        this.leftFoamPath = null;
+        this.rightFoamPath = null;
+        this.rapidPath = null;
+        return;
+      }
+
+      const total = this.samples.length;
+      const center = new Path2D();
+      const leftFoam = new Path2D();
+      const rightFoam = new Path2D();
+      const foamOffset = this.halfWidth - 3;
+
+      for (let i = 0; i < total; i++) {
+        const s = this.samples[i];
+        const lx = s.x - s.nx * foamOffset;
+        const ly = s.y - s.ny * foamOffset;
+        const rx = s.x + s.nx * foamOffset;
+        const ry = s.y + s.ny * foamOffset;
+        if (i === 0) {
+          center.moveTo(s.x, s.y);
+          leftFoam.moveTo(lx, ly);
+          rightFoam.moveTo(rx, ry);
+        } else {
+          center.lineTo(s.x, s.y);
+          leftFoam.lineTo(lx, ly);
+          rightFoam.lineTo(rx, ry);
+        }
+      }
+      center.closePath();
+      leftFoam.closePath();
+      rightFoam.closePath();
+
+      const rapid = this.currentZones.rapid;
+      const rapidPath = new Path2D();
+      for (let i = rapid.startIdx; i <= rapid.endIdx; i++) {
+        const s = this.samples[i];
+        const px = s.x + s.nx * rapid.laneOffset;
+        const py = s.y + s.ny * rapid.laneOffset;
+        if (i === rapid.startIdx) rapidPath.moveTo(px, py);
+        else rapidPath.lineTo(px, py);
+      }
+
+      this.centerlinePath = center;
+      this.leftFoamPath = leftFoam;
+      this.rightFoamPath = rightFoam;
+      this.rapidPath = rapidPath;
     }
 
     setDifficulty(level) {
@@ -1010,19 +1065,41 @@
       ctx.restore();
     }
 
-    getNearestSample(x, y) {
+    getNearestSample(x, y, hintIdx) {
+      const total = this.samples.length;
       let best = this.samples[0];
       let bestDistSq = Infinity;
-      for (let i = 0; i < this.samples.length; i++) {
-        const s = this.samples[i];
-        const dx = x - s.x;
-        const dy = y - s.y;
-        const distSq = dx * dx + dy * dy;
-        if (distSq < bestDistSq) {
-          bestDistSq = distSq;
-          best = s;
+
+      if (typeof hintIdx === "number" && hintIdx >= 0 && hintIdx < total) {
+        const windowRadius = 18;
+        for (let offset = -windowRadius; offset <= windowRadius; offset++) {
+          const idx = (hintIdx + offset + total) % total;
+          const s = this.samples[idx];
+          const dx = x - s.x;
+          const dy = y - s.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            best = s;
+          }
         }
       }
+
+      // Fallback to full scan if no hint or boat is far outside local window
+      const fallbackLimit = this.halfWidth + 45;
+      if (bestDistSq > fallbackLimit * fallbackLimit) {
+        for (let i = 0; i < total; i++) {
+          const s = this.samples[i];
+          const dx = x - s.x;
+          const dy = y - s.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            best = s;
+          }
+        }
+      }
+
       const dist = Math.sqrt(bestDistSq);
       const signedOffset = (x - best.x) * best.nx + (y - best.y) * best.ny;
       return { sample: best, dist, signedOffset };
@@ -1266,25 +1343,29 @@
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
 
-      // Left & right shoreline foam lines
-      [-1, 1].forEach((side) => {
-        const waveShift = Math.sin(timeSec * 2.2 + side) * 1.2;
-        const offset = this.halfWidth - 3 + waveShift;
-        ctx.beginPath();
-        for (let i = 0; i < total; i++) {
-          const s = this.samples[i];
-          const px = s.x + s.nx * side * offset;
-          const py = s.y + s.ny * side * offset;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.setLineDash([14, 18]);
-        ctx.lineDashOffset = -timeSec * 20;
-        ctx.strokeStyle = "rgba(224, 242, 254, 0.28)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      });
+      // Left & right shoreline foam lines (pre-built Path2D when supported)
+      ctx.setLineDash([14, 18]);
+      ctx.lineDashOffset = -timeSec * 20;
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.28)";
+      ctx.lineWidth = 2;
+      if (this.leftFoamPath && this.rightFoamPath) {
+        ctx.stroke(this.leftFoamPath);
+        ctx.stroke(this.rightFoamPath);
+      } else {
+        [-1, 1].forEach((side) => {
+          const offset = this.halfWidth - 3;
+          ctx.beginPath();
+          for (let i = 0; i < total; i++) {
+            const s = this.samples[i];
+            const px = s.x + s.nx * side * offset;
+            const py = s.y + s.ny * side * offset;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        });
+      }
       ctx.setLineDash([]);
 
       // Flowing current ribbons gliding downstream along the spline
@@ -1309,12 +1390,16 @@
       this._drawCurrentZones(ctx, timeSec);
 
       // Subtle center current chevrons / flow line
-      this._traceCenterline(ctx);
       ctx.setLineDash([12, 26]);
       ctx.lineDashOffset = -timeSec * 42;
       ctx.strokeStyle = "rgba(186, 230, 253, 0.16)";
       ctx.lineWidth = 2.5;
-      ctx.stroke();
+      if (this.centerlinePath) {
+        ctx.stroke(this.centerlinePath);
+      } else {
+        this._traceCenterline(ctx);
+        ctx.stroke();
+      }
       ctx.setLineDash([]);
 
       // Sunlit water sparkles
@@ -1338,18 +1423,22 @@
 
       // 1. Rapid Stream: fast multi-lane streamlines & gliding chevrons
       ctx.save();
-      ctx.beginPath();
-      for (let i = rapid.startIdx; i <= rapid.endIdx; i++) {
-        const s = this.samples[i];
-        const px = s.x + s.nx * rapid.laneOffset;
-        const py = s.y + s.ny * rapid.laneOffset;
-        if (i === rapid.startIdx) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
       ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
       ctx.lineWidth = rapid.halfWidth * 1.5;
       ctx.lineCap = "round";
-      ctx.stroke();
+      if (this.rapidPath) {
+        ctx.stroke(this.rapidPath);
+      } else {
+        ctx.beginPath();
+        for (let i = rapid.startIdx; i <= rapid.endIdx; i++) {
+          const s = this.samples[i];
+          const px = s.x + s.nx * rapid.laneOffset;
+          const py = s.y + s.ny * rapid.laneOffset;
+          if (i === rapid.startIdx) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
 
       // Animated fast white-cyan current streaks inside the rapid
       const rapidLen = rapid.endIdx - rapid.startIdx;
@@ -1399,11 +1488,14 @@
       ctx.rotate(cross.angle);
 
       // Soft feathered zone highlight inside river channel
-      const crossGrad = ctx.createLinearGradient(-cross.halfLength, 0, cross.halfLength, 0);
-      crossGrad.addColorStop(0, "rgba(34, 211, 238, 0)");
-      crossGrad.addColorStop(0.5, "rgba(34, 211, 238, 0.2)");
-      crossGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
-      ctx.fillStyle = crossGrad;
+      if (!this._cachedCrossGrad) {
+        const cg = ctx.createLinearGradient(-cross.halfLength, 0, cross.halfLength, 0);
+        cg.addColorStop(0, "rgba(34, 211, 238, 0)");
+        cg.addColorStop(0.5, "rgba(34, 211, 238, 0.2)");
+        cg.addColorStop(1, "rgba(34, 211, 238, 0)");
+        this._cachedCrossGrad = cg;
+      }
+      ctx.fillStyle = this._cachedCrossGrad;
       ctx.fillRect(-cross.halfLength, -cross.halfWidth + 4, cross.halfLength * 2, (cross.halfWidth - 4) * 2);
 
       // Clip diagonal animated streaks inside the cross-current rectangle
@@ -1442,11 +1534,14 @@
       ctx.save();
       ctx.translate(eddy.x, eddy.y);
 
-      const eddyGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, eddy.radius);
-      eddyGrad.addColorStop(0, "rgba(8, 51, 68, 0.45)");
-      eddyGrad.addColorStop(0.55, "rgba(34, 211, 238, 0.2)");
-      eddyGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
-      ctx.fillStyle = eddyGrad;
+      if (!this._cachedEddyGrad) {
+        const eg = ctx.createRadialGradient(0, 0, 4, 0, 0, eddy.radius);
+        eg.addColorStop(0, "rgba(8, 51, 68, 0.45)");
+        eg.addColorStop(0.55, "rgba(34, 211, 238, 0.2)");
+        eg.addColorStop(1, "rgba(34, 211, 238, 0)");
+        this._cachedEddyGrad = eg;
+      }
+      ctx.fillStyle = this._cachedEddyGrad;
       ctx.beginPath();
       ctx.arc(0, 0, eddy.radius, 0, Math.PI * 2);
       ctx.fill();
@@ -1548,10 +1643,13 @@
 
       // Rotating lighthouse beam
       ctx.rotate(timeSec * 1.05);
-      const grad = ctx.createLinearGradient(0, 0, 76, 0);
-      grad.addColorStop(0, "rgba(253, 224, 71, 0.36)");
-      grad.addColorStop(1, "rgba(253, 224, 71, 0)");
-      ctx.fillStyle = grad;
+      if (!this._cachedBeamGrad) {
+        const bg = ctx.createLinearGradient(0, 0, 76, 0);
+        bg.addColorStop(0, "rgba(253, 224, 71, 0.36)");
+        bg.addColorStop(1, "rgba(253, 224, 71, 0)");
+        this._cachedBeamGrad = bg;
+      }
+      ctx.fillStyle = this._cachedBeamGrad;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(76, -20);

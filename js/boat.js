@@ -161,7 +161,7 @@
       const fy = Math.sin(this.angle);
 
       // Query animated water current vector & rotational influence at boat position
-      const nearest = track.getNearestSample(this.x, this.y);
+      const nearest = track.getNearestSample(this.x, this.y, this.lastSampleIdx);
       const current = track.getCurrentAt(this.x, this.y, raceTime, nearest);
       this.activeCurrentLabel = current.zoneLabel;
       this.activeCurrentType = current.zoneType;
@@ -259,8 +259,8 @@
       this.bankAngle += (targetBank - this.bankAngle) * (1 - Math.exp(-8 * dt));
       this.planing += (targetPlaning - this.planing) * (1 - Math.exp(-6 * dt));
 
-      // Track boundaries, boost pads, and buoys
-      this._handleTrackInteractions(track);
+      // Track boundaries, boost pads, gates, buoys, and obstacles
+      this._handleTrackInteractions(track, nearest);
 
       // Accumulate true post-collision distance and distance-based score
       if (!this.finished) {
@@ -402,37 +402,44 @@
       });
     }
 
-    _handleTrackInteractions(track) {
+    _handleTrackInteractions(track, centerNearest) {
       const Col = global.Collision;
 
-      // 1. Sprite-hull vs riverbank boundary collision (checks all 8 hull vertices)
+      // 1. Sprite-hull vs riverbank boundary collision (broad-phase + 8 hull vertices)
       let hull = this.getHullPolygon();
-      let deepestBank = null;
-      let maxBankPen = 0;
+      const nearBank =
+        !centerNearest ||
+        Math.abs(centerNearest.signedOffset) + this.boundingRadius >=
+          track.halfWidth - 2;
 
-      for (let i = 0; i < hull.length; i++) {
-        const v = hull[i];
-        const n = track.getNearestSample(v.x, v.y);
-        const pen = Math.abs(n.signedOffset) - track.halfWidth;
-        if (pen > maxBankPen) {
-          maxBankPen = pen;
-          const sign = Math.sign(n.signedOffset) || 1;
-          deepestBank = {
-            nx: -n.sample.nx * sign,
-            ny: -n.sample.ny * sign,
-            depth: pen,
-            contactX: v.x,
-            contactY: v.y
-          };
-        }
-      }
+      if (nearBank) {
+        let deepestBank = null;
+        let maxBankPen = 0;
 
-      if (deepestBank) {
-        const impact = this._applySpriteHit(deepestBank, 0, 0, 1.25, 0.9);
-        if (this.isPlayer && impact > 22) {
-          this.audioEvents.push({ type: "collision", kind: "bank", speed: impact });
+        for (let i = 0; i < hull.length; i++) {
+          const v = hull[i];
+          const n = track.getNearestSample(v.x, v.y, this.lastSampleIdx);
+          const pen = Math.abs(n.signedOffset) - track.halfWidth;
+          if (pen > maxBankPen) {
+            maxBankPen = pen;
+            const sign = Math.sign(n.signedOffset) || 1;
+            deepestBank = {
+              nx: -n.sample.nx * sign,
+              ny: -n.sample.ny * sign,
+              depth: pen,
+              contactX: v.x,
+              contactY: v.y
+            };
+          }
         }
-        hull = this.getHullPolygon();
+
+        if (deepestBank) {
+          const impact = this._applySpriteHit(deepestBank, 0, 0, 1.25, 0.9);
+          if (this.isPlayer && impact > 22) {
+            this.audioEvents.push({ type: "collision", kind: "bank", speed: impact });
+          }
+          hull = this.getHullPolygon();
+        }
       }
 
       // 2. Boost pads (checked against hull center/bow)
@@ -526,7 +533,7 @@
 
     _updateLapProgress(track, totalLaps, raceTime) {
       const total = track.samples.length;
-      const nearest = track.getNearestSample(this.x, this.y);
+      const nearest = track.getNearestSample(this.x, this.y, this.lastSampleIdx);
       const currIdx = nearest.sample.idx;
       const finishIdx = track.finishIndex;
 
@@ -928,12 +935,15 @@
       ctx.closePath();
       ctx.fill();
 
-      // Wrap-around tinted windshield with specular highlight
-      const glassGrad = ctx.createLinearGradient(5, -5, -1, 5);
-      glassGrad.addColorStop(0, "#38bdf8");
-      glassGrad.addColorStop(0.5, "#0f172a");
-      glassGrad.addColorStop(1, "#1e3a5f");
-      ctx.fillStyle = glassGrad;
+      // Wrap-around tinted windshield with cached specular gradient
+      if (!Boat._sharedGlassGrad) {
+        const gg = ctx.createLinearGradient(5, -5, -1, 5);
+        gg.addColorStop(0, "#38bdf8");
+        gg.addColorStop(0.5, "#0f172a");
+        gg.addColorStop(1, "#1e3a5f");
+        Boat._sharedGlassGrad = gg;
+      }
+      ctx.fillStyle = Boat._sharedGlassGrad;
       ctx.beginPath();
       ctx.moveTo(6.5, 0);
       ctx.quadraticCurveTo(3, 5.6, -2.2, 5.4);
