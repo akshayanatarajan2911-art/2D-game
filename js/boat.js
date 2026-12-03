@@ -184,8 +184,21 @@
       const targetIdx = (this.lastSampleIdx + lookAhead) % total;
       const target = track.samples[targetIdx];
 
-      const tx = target.x + target.nx * this.aiLaneOffset;
-      const ty = target.y + target.ny * this.aiLaneOffset;
+      // Steer around upcoming moving gates toward the wider open lane
+      let laneOffset = this.aiLaneOffset;
+      for (let i = 0; i < track.movingGates.length; i++) {
+        const g = track.movingGates[i];
+        const aheadDist = (g.sampleIdx - this.lastSampleIdx + total) % total;
+        if (aheadDist > 0 && aheadDist <= 14) {
+          const gs = track.samples[g.sampleIdx];
+          const gateLat = (g.x - gs.x) * gs.nx + (g.y - gs.y) * gs.ny;
+          laneOffset = gateLat >= 0 ? -36 : 36;
+          break;
+        }
+      }
+
+      const tx = target.x + target.nx * laneOffset;
+      const ty = target.y + target.ny * laneOffset;
 
       const desiredAngle = Math.atan2(ty - this.y, tx - this.x);
       let diff = desiredAngle - this.angle;
@@ -251,6 +264,42 @@
             this.vy -= ny * vn * 1.5;
             this.vx *= 0.82;
             this.vy *= 0.82;
+          }
+        }
+      }
+
+      // Moving gate capsule collisions
+      for (let i = 0; i < track.movingGates.length; i++) {
+        const g = track.movingGates[i];
+        const abx = g.p2x - g.p1x;
+        const aby = g.p2y - g.p1y;
+        const abLenSq = abx * abx + aby * aby || 1;
+        const t = Math.max(
+          0,
+          Math.min(1, ((this.x - g.p1x) * abx + (this.y - g.p1y) * aby) / abLenSq)
+        );
+        const cx = g.p1x + abx * t;
+        const cy = g.p1y + aby * t;
+        const dx = this.x - cx;
+        const dy = this.y - cy;
+        const dist = Math.hypot(dx, dy);
+        const minDist = this.radius + g.radius;
+
+        if (dist < minDist && dist > 0.001) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = minDist - dist;
+          this.x += nx * overlap;
+          this.y += ny * overlap;
+
+          const rvx = this.vx - g.vx;
+          const rvy = this.vy - g.vy;
+          const vn = rvx * nx + rvy * ny;
+          if (vn < 0) {
+            this.vx -= nx * vn * 1.45;
+            this.vy -= ny * vn * 1.45;
+            this.vx *= 0.84;
+            this.vy *= 0.84;
           }
         }
       }

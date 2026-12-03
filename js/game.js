@@ -181,6 +181,7 @@
 
     update(dt) {
       this.ambientTime += dt;
+      this.track.update(this.ambientTime);
 
       if (this.state === "countdown") {
         this.countdownTimer -= dt;

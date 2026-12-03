@@ -75,6 +75,7 @@
       this.finishIndex = this._findFinishIndex();
       this.boostPads = this._buildBoostPads();
       this.currentZones = this._buildCurrentZones();
+      this.movingGates = this._buildMovingGates();
       this.buoys = this._buildBuoys();
       this.trees = this._buildTrees();
       this.rocks = this._buildRocks();
@@ -84,6 +85,7 @@
       this.flags = this._buildFlags();
 
       this.staticBgCanvas = this._renderStaticBackground();
+      this.update(0);
     }
 
     _buildSamples() {
@@ -221,6 +223,73 @@
           angularVel: 1.05
         }
       };
+    }
+
+    _buildMovingGates() {
+      const total = this.samples.length;
+      const specs = [
+        // Horizontal gates moving left <-> right across vertical river stretches
+        { frac: 0.335, axis: "horizontal", amplitude: 38, speed: 1.85, phase: 0.2 },
+        { frac: 0.895, axis: "horizontal", amplitude: 34, speed: 2.05, phase: 2.4 },
+        // Vertical gates moving up <-> down across horizontal river stretches
+        { frac: 0.46, axis: "vertical", amplitude: 36, speed: 1.95, phase: 1.1 },
+        { frac: 0.95, axis: "vertical", amplitude: 35, speed: 1.75, phase: 3.6 }
+      ];
+
+      return specs.map((spec, idx) => {
+        const sampleIdx = Math.floor(total * spec.frac);
+        const s = this.samples[sampleIdx];
+        const halfSpan = 24;
+        return {
+          id: `gate-${idx + 1}`,
+          sampleIdx,
+          axis: spec.axis,
+          baseX: s.x,
+          baseY: s.y,
+          amplitude: spec.amplitude,
+          speed: spec.speed,
+          phase: spec.phase,
+          halfSpan,
+          radius: 7,
+          x: s.x,
+          y: s.y,
+          vx: 0,
+          vy: 0,
+          p1x: s.x,
+          p1y: s.y,
+          p2x: s.x,
+          p2y: s.y
+        };
+      });
+    }
+
+    update(timeSec) {
+      for (let i = 0; i < this.movingGates.length; i++) {
+        const g = this.movingGates[i];
+        const theta = timeSec * g.speed + g.phase;
+        const offset = Math.sin(theta) * g.amplitude;
+        const vel = Math.cos(theta) * g.amplitude * g.speed;
+
+        if (g.axis === "horizontal") {
+          g.x = g.baseX + offset;
+          g.y = g.baseY;
+          g.vx = vel;
+          g.vy = 0;
+          g.p1x = g.x - g.halfSpan;
+          g.p1y = g.y;
+          g.p2x = g.x + g.halfSpan;
+          g.p2y = g.y;
+        } else {
+          g.x = g.baseX;
+          g.y = g.baseY + offset;
+          g.vx = 0;
+          g.vy = vel;
+          g.p1x = g.x;
+          g.p1y = g.y - g.halfSpan;
+          g.p2x = g.x;
+          g.p2y = g.y + g.halfSpan;
+        }
+      }
     }
 
     _buildBuoys() {
@@ -774,7 +843,6 @@
     getCurrentAt(x, y, timeSec, nearestCache) {
       const nearest = nearestCache || this.getNearestSample(x, y);
       const s = nearest.sample;
-      const total = this.samples.length;
 
       // Base ambient river current (faster in deep center, slower near banks)
       const normLat = Math.min(1, Math.abs(nearest.signedOffset) / this.halfWidth);
@@ -858,9 +926,6 @@
         }
       }
 
-      // Guard wrap-around indexing just in case
-      void total;
-
       return {
         vx,
         vy,
@@ -912,6 +977,9 @@
 
       // Checkered finish line across the river
       this._drawFinishLine(ctx);
+
+      // Moving horizontal & vertical river gates
+      this._drawMovingGates(ctx, timeSec);
 
       // Floating turn buoys
       this._drawBuoys(ctx, timeSec);
@@ -1398,6 +1466,127 @@
         ctx.fill();
         ctx.restore();
       });
+    }
+
+    _drawMovingGates(ctx, timeSec) {
+      for (let i = 0; i < this.movingGates.length; i++) {
+        const g = this.movingGates[i];
+        const isHoriz = g.axis === "horizontal";
+        const trackHalfSpan = g.amplitude + g.halfSpan;
+
+        // 1. Submerged guide rail & bank anchor pylons showing the gate's travel path
+        ctx.save();
+        const railStartX = isHoriz ? g.baseX - trackHalfSpan : g.baseX;
+        const railStartY = isHoriz ? g.baseY : g.baseY - trackHalfSpan;
+        const railEndX = isHoriz ? g.baseX + trackHalfSpan : g.baseX;
+        const railEndY = isHoriz ? g.baseY : g.baseY + trackHalfSpan;
+
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        ctx.moveTo(railStartX, railStartY);
+        ctx.lineTo(railEndX, railEndY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Rail end-stop markers
+        [
+          { x: railStartX, y: railStartY },
+          { x: railEndX, y: railEndY }
+        ].forEach((end) => {
+          ctx.fillStyle = "#475569";
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(end.x, end.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+        ctx.restore();
+
+        // 2. Water wake ring around the moving gate boom
+        ctx.save();
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.36)";
+        ctx.lineWidth = g.radius * 2 + 5;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(g.p1x, g.p1y);
+        ctx.lineTo(g.p2x, g.p2y);
+        ctx.stroke();
+
+        // Water shadow beneath gate
+        ctx.strokeStyle = "rgba(3, 18, 28, 0.34)";
+        ctx.lineWidth = g.radius * 2;
+        ctx.beginPath();
+        ctx.moveTo(g.p1x + 3, g.p1y + 4);
+        ctx.lineTo(g.p2x + 3, g.p2y + 4);
+        ctx.stroke();
+
+        // 3. Hazard-striped floating gate boom
+        ctx.translate(g.x, g.y);
+        if (!isHoriz) {
+          ctx.rotate(Math.PI / 2);
+        }
+
+        const boomLen = g.halfSpan * 2;
+        const boomH = 10;
+
+        ctx.fillStyle = "#dc2626";
+        drawRoundRect(ctx, -g.halfSpan, -boomH / 2, boomLen, boomH, 5);
+        ctx.fill();
+
+        // Yellow caution stripes clipped inside the boom
+        ctx.save();
+        drawRoundRect(ctx, -g.halfSpan, -boomH / 2, boomLen, boomH, 5);
+        ctx.clip();
+        ctx.fillStyle = "#facc15";
+        for (let sx = -g.halfSpan - 8; sx < g.halfSpan + 8; sx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(sx, -boomH / 2);
+          ctx.lineTo(sx + 7, -boomH / 2);
+          ctx.lineTo(sx + 2, boomH / 2);
+          ctx.lineTo(sx - 5, boomH / 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Boom metallic border
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.4;
+        drawRoundRect(ctx, -g.halfSpan, -boomH / 2, boomLen, boomH, 5);
+        ctx.stroke();
+
+        // Twin gate end-cap buoys
+        [-g.halfSpan, g.halfSpan].forEach((endX) => {
+          ctx.fillStyle = "#334155";
+          ctx.strokeStyle = "#f8fafc";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(endX, 0, g.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#f97316";
+          ctx.beginPath();
+          ctx.arc(endX, 0, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Center motorized beacon light
+        const flash = Math.sin(timeSec * 7 + i) > 0;
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = flash ? "#fde047" : "#ef4444";
+        ctx.beginPath();
+        ctx.arc(0, 0, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
     }
   }
 
