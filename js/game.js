@@ -75,51 +75,39 @@
       this.ambientTime = 0;
       this.lastTimestamp = 0;
 
-      this.keys = new Set();
+      this.controls = new global.Controls({
+        onRestart: () => {
+          if (
+            this.state === "racing" ||
+            this.state === "countdown" ||
+            this.state === "finished"
+          ) {
+            this.startRace();
+          }
+        },
+        onStart: () => {
+          if (this.state === "ready" || this.state === "finished") {
+            this.startRace();
+          }
+        }
+      });
+
+      this.controls.registerBadges({
+        up: document.querySelector('[data-control="up"]'),
+        down: document.querySelector('[data-control="down"]'),
+        left: document.querySelector('[data-control="left"]'),
+        right: document.querySelector('[data-control="right"]'),
+        boost: document.querySelector('[data-control="boost"]')
+      });
+
       this._bindEvents();
       this._resetRace();
     }
 
     _bindEvents() {
-      window.addEventListener("keydown", (e) => {
-        if (
-          ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(
-            e.code
-          )
-        ) {
-          e.preventDefault();
-        }
-        this.keys.add(e.code);
-
-        if (e.code === "KeyR" && (this.state === "racing" || this.state === "countdown" || this.state === "finished")) {
-          this.startRace();
-        }
-      });
-
-      window.addEventListener("keyup", (e) => {
-        this.keys.delete(e.code);
-      });
-
-      window.addEventListener("blur", () => {
-        this.keys.clear();
-      });
-
       this.startBtn.addEventListener("click", () => {
         this.startRace();
       });
-    }
-
-    _getInput() {
-      return {
-        up: this.keys.has("ArrowUp") || this.keys.has("KeyW"),
-        down: this.keys.has("ArrowDown") || this.keys.has("KeyS"),
-        left: this.keys.has("ArrowLeft") || this.keys.has("KeyA"),
-        right: this.keys.has("ArrowRight") || this.keys.has("KeyD"),
-        boost:
-          this.keys.has("Space") ||
-          this.keys.has("ShiftLeft") ||
-          this.keys.has("ShiftRight")
-      };
     }
 
     _resetRace() {
@@ -140,6 +128,7 @@
     }
 
     startRace() {
+      this.startBtn.blur();
       this._resetRace();
       this.state = "countdown";
       this.overlay.classList.add("hidden");
@@ -206,7 +195,7 @@
       }
 
       this.raceTime += dt;
-      const input = this._getInput();
+      const input = this.controls.getState();
 
       for (let i = 0; i < this.boats.length; i++) {
         this.boats[i].update(dt, this.track, input, TOTAL_LAPS, this.raceTime);

@@ -71,9 +71,27 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.controls-hint span {
+  padding: 2px 6px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.controls-hint span.active {
+  color: var(--text-main);
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.controls-hint span.active kbd {
+  background: rgba(56, 189, 248, 0.35);
+  border-color: rgba(186, 230, 253, 0.7);
 }
 
 kbd {

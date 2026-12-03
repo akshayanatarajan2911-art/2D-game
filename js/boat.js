@@ -54,7 +54,7 @@
       if (!this.finished) {
         if (this.isPlayer) {
           if (input.up) targetThrottle += 1;
-          if (input.down) targetThrottle -= 0.55;
+          if (input.down) targetThrottle -= 0.68;
           if (input.left) targetSteer -= 1;
           if (input.right) targetSteer += 1;
           wantBoost = input.boost;
@@ -106,7 +106,7 @@
       // Water steering (progressive rudder response + carving drift)
       const speed = Math.hypot(this.vx, this.vy);
       const forwardSpeed = this.vx * fx + this.vy * fy;
-      const turnAuthority = Math.min(1, 0.25 + speed / 140);
+      const turnAuthority = Math.min(1, 0.34 + speed / 130);
       const reverseSign = forwardSpeed < -15 ? -1 : 1;
       const turnRate =
         (this.isPlayer ? 3.35 : 3.4) * turnAuthority * reverseSign;

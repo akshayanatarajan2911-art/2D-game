@@ -1,0 +1,97 @@
+(function (global) {
+  "use strict";
+
+  const PREVENT_DEFAULT_CODES = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Space"
+  ]);
+
+  const ACTION_BINDINGS = {
+    up: { codes: ["ArrowUp", "KeyW"], keys: ["arrowup", "w"] },
+    down: { codes: ["ArrowDown", "KeyS"], keys: ["arrowdown", "s"] },
+    left: { codes: ["ArrowLeft", "KeyA"], keys: ["arrowleft", "a"] },
+    right: { codes: ["ArrowRight", "KeyD"], keys: ["arrowright", "d"] },
+    boost: { codes: ["Space", "ShiftLeft", "ShiftRight"], keys: [" ", "shift"] }
+  };
+
+  class Controls {
+    constructor(callbacks = {}) {
+      this.onRestart = callbacks.onRestart || null;
+      this.onStart = callbacks.onStart || null;
+      this.activeCodes = new Set();
+      this.activeKeys = new Set();
+      this.keyBadges = {};
+      this._bindEvents();
+    }
+
+    registerBadges(badgeMap) {
+      this.keyBadges = badgeMap || {};
+      this._syncBadges();
+    }
+
+    _bindEvents() {
+      window.addEventListener("keydown", (e) => {
+        if (PREVENT_DEFAULT_CODES.has(e.code)) {
+          e.preventDefault();
+        }
+
+        if (e.code) this.activeCodes.add(e.code);
+        if (e.key) this.activeKeys.add(e.key.toLowerCase());
+
+        if (!e.repeat) {
+          if (e.code === "KeyR" || (e.key || "").toLowerCase() === "r") {
+            if (this.onRestart) this.onRestart();
+          } else if (e.code === "Enter" || e.code === "Space") {
+            if (this.onStart) this.onStart();
+          }
+        }
+
+        this._syncBadges();
+      });
+
+      window.addEventListener("keyup", (e) => {
+        if (e.code) this.activeCodes.delete(e.code);
+        if (e.key) this.activeKeys.delete(e.key.toLowerCase());
+        this._syncBadges();
+      });
+
+      window.addEventListener("blur", () => this.clear());
+      window.addEventListener("contextmenu", () => this.clear());
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) this.clear();
+      });
+    }
+
+    clear() {
+      this.activeCodes.clear();
+      this.activeKeys.clear();
+      this._syncBadges();
+    }
+
+    getState() {
+      const state = {};
+      Object.keys(ACTION_BINDINGS).forEach((action) => {
+        const binding = ACTION_BINDINGS[action];
+        state[action] =
+          binding.codes.some((code) => this.activeCodes.has(code)) ||
+          binding.keys.some((key) => this.activeKeys.has(key));
+      });
+      return state;
+    }
+
+    _syncBadges() {
+      const state = this.getState();
+      Object.keys(this.keyBadges).forEach((action) => {
+        const el = this.keyBadges[action];
+        if (el) {
+          el.classList.toggle("active", Boolean(state[action]));
+        }
+      });
+    }
+  }
+
+  global.Controls = Controls;
+})(window);
