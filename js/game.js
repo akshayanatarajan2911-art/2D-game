@@ -96,7 +96,17 @@
       this.overlayTitle = document.getElementById("overlayTitle");
       this.overlaySubtitle = document.getElementById("overlaySubtitle");
       this.resultsList = document.getElementById("resultsList");
+      this.menuMainView = document.getElementById("menuMainView");
+      this.menuInstructionsView = document.getElementById("menuInstructionsView");
+      this.menuSettingsView = document.getElementById("menuSettingsView");
+      this.menuPresetPill = document.getElementById("menuPresetPill");
       this.startBtn = document.getElementById("startBtn");
+      this.instructionsBtn = document.getElementById("instructionsBtn");
+      this.settingsBtn = document.getElementById("settingsBtn");
+      this.instrBackBtn = document.getElementById("instrBackBtn");
+      this.instrPlayBtn = document.getElementById("instrPlayBtn");
+      this.settingsBackBtn = document.getElementById("settingsBackBtn");
+      this.settingsPlayBtn = document.getElementById("settingsPlayBtn");
       this.difficultyBadge = document.getElementById("difficultyBadge");
       this.difficultyMeta = document.getElementById("difficultyMeta");
       this.difficultyButtons = Array.from(
@@ -105,8 +115,13 @@
       this.musicBtn = document.getElementById("musicBtn");
       this.sfxBtn = document.getElementById("sfxBtn");
       this.volumeSlider = document.getElementById("volumeSlider");
+      this.settingsMusicBtn = document.getElementById("settingsMusicBtn");
+      this.settingsSfxBtn = document.getElementById("settingsSfxBtn");
+      this.settingsVolumeSlider = document.getElementById("settingsVolumeSlider");
+      this.settingsVolumeLabel = document.getElementById("settingsVolumeLabel");
 
       this.difficulty = "medium";
+      this.menuView = "main"; // main | instructions | settings
       this.audio = new global.SoundEngine();
       this.track = new global.Track();
       this.boats = [];
@@ -130,8 +145,19 @@
           }
         },
         onStart: () => {
-          if (this.state === "ready" || this.state === "finished") {
+          if (
+            (this.state === "ready" || this.state === "finished") &&
+            this.menuView === "main"
+          ) {
             this.startRace();
+          }
+        },
+        onBack: () => {
+          if (
+            (this.state === "ready" || this.state === "finished") &&
+            this.menuView !== "main"
+          ) {
+            this.setMenuView("main");
           }
         },
         onToggleMusic: () => this.toggleMusic(),
@@ -161,6 +187,44 @@
         this.startRace();
       });
 
+      if (this.instructionsBtn) {
+        this.instructionsBtn.addEventListener("click", () => {
+          this.audio.unlock();
+          this.setMenuView("instructions");
+        });
+      }
+
+      if (this.settingsBtn) {
+        this.settingsBtn.addEventListener("click", () => {
+          this.audio.unlock();
+          this.setMenuView("settings");
+        });
+      }
+
+      if (this.instrBackBtn) {
+        this.instrBackBtn.addEventListener("click", () => {
+          this.setMenuView("main");
+        });
+      }
+
+      if (this.settingsBackBtn) {
+        this.settingsBackBtn.addEventListener("click", () => {
+          this.setMenuView("main");
+        });
+      }
+
+      if (this.instrPlayBtn) {
+        this.instrPlayBtn.addEventListener("click", () => {
+          this.startRace();
+        });
+      }
+
+      if (this.settingsPlayBtn) {
+        this.settingsPlayBtn.addEventListener("click", () => {
+          this.startRace();
+        });
+      }
+
       this.difficultyButtons.forEach((btn) => {
         btn.addEventListener("click", () => {
           this.audio.unlock();
@@ -168,47 +232,87 @@
         });
       });
 
-      if (this.musicBtn) {
-        this.musicBtn.addEventListener("click", () => {
-          this.musicBtn.blur();
-          this.toggleMusic();
-        });
-      }
+      [this.musicBtn, this.settingsMusicBtn].forEach((btn) => {
+        if (btn) {
+          btn.addEventListener("click", () => {
+            btn.blur();
+            this.toggleMusic();
+          });
+        }
+      });
 
-      if (this.sfxBtn) {
-        this.sfxBtn.addEventListener("click", () => {
-          this.sfxBtn.blur();
-          this.toggleSfx();
-        });
-      }
+      [this.sfxBtn, this.settingsSfxBtn].forEach((btn) => {
+        if (btn) {
+          btn.addEventListener("click", () => {
+            btn.blur();
+            this.toggleSfx();
+          });
+        }
+      });
 
-      if (this.volumeSlider) {
-        this.volumeSlider.addEventListener("input", (e) => {
-          this.audio.unlock();
-          this.audio.setMasterVolume(Number(e.target.value) / 100);
-        });
-        this.volumeSlider.addEventListener("change", () => {
-          this.volumeSlider.blur();
-        });
+      [this.volumeSlider, this.settingsVolumeSlider].forEach((slider) => {
+        if (slider) {
+          slider.addEventListener("input", (e) => {
+            this.audio.unlock();
+            this.setVolumePercent(Number(e.target.value));
+          });
+          slider.addEventListener("change", () => {
+            slider.blur();
+          });
+        }
+      });
+    }
+
+    setMenuView(view) {
+      this.menuView =
+        view === "instructions" || view === "settings" ? view : "main";
+      if (this.menuMainView) {
+        this.menuMainView.classList.toggle("hidden", this.menuView !== "main");
+      }
+      if (this.menuInstructionsView) {
+        this.menuInstructionsView.classList.toggle(
+          "hidden",
+          this.menuView !== "instructions"
+        );
+      }
+      if (this.menuSettingsView) {
+        this.menuSettingsView.classList.toggle(
+          "hidden",
+          this.menuView !== "settings"
+        );
+      }
+    }
+
+    setVolumePercent(pct) {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      this.audio.setMasterVolume(clamped / 100);
+      if (this.volumeSlider) this.volumeSlider.value = String(clamped);
+      if (this.settingsVolumeSlider) this.settingsVolumeSlider.value = String(clamped);
+      if (this.settingsVolumeLabel) {
+        this.settingsVolumeLabel.textContent = `${clamped}%`;
       }
     }
 
     toggleMusic() {
       this.audio.unlock();
       const on = this.audio.setMusicEnabled(!this.audio.musicEnabled);
-      if (this.musicBtn) {
-        this.musicBtn.textContent = on ? "Music: On" : "Music: Off";
-        this.musicBtn.classList.toggle("active", on);
-      }
+      [this.musicBtn, this.settingsMusicBtn].forEach((btn) => {
+        if (btn) {
+          btn.textContent = on ? "Music: On" : "Music: Off";
+          btn.classList.toggle("active", on);
+        }
+      });
     }
 
     toggleSfx() {
       this.audio.unlock();
       const on = this.audio.setSfxEnabled(!this.audio.sfxEnabled);
-      if (this.sfxBtn) {
-        this.sfxBtn.textContent = on ? "SFX: On" : "SFX: Off";
-        this.sfxBtn.classList.toggle("active", on);
-      }
+      [this.sfxBtn, this.settingsSfxBtn].forEach((btn) => {
+        if (btn) {
+          btn.textContent = on ? "SFX: On" : "SFX: Off";
+          btn.classList.toggle("active", on);
+        }
+      });
     }
 
     setDifficulty(level) {
@@ -227,6 +331,12 @@
       if (this.difficultyBadge) {
         this.difficultyBadge.textContent = preset.label;
         this.difficultyBadge.className = `diff-badge ${preset.id}`;
+      }
+
+      if (this.menuPresetPill) {
+        const pretty =
+          preset.id.charAt(0).toUpperCase() + preset.id.slice(1);
+        this.menuPresetPill.innerHTML = `Mode: <strong>${pretty}</strong> • ${preset.summary}`;
       }
 
       if (this.state === "ready" || this.state === "finished") {
@@ -262,7 +372,16 @@
 
     startRace() {
       this.audio.unlock();
-      this.startBtn.blur();
+      this.setMenuView("main");
+      [
+        this.startBtn,
+        this.instructionsBtn,
+        this.settingsBtn,
+        this.instrPlayBtn,
+        this.settingsPlayBtn
+      ].forEach((btn) => {
+        if (btn) btn.blur();
+      });
       this.difficultyButtons.forEach((btn) => btn.blur());
       this._resetRace();
       this.state = "countdown";
@@ -300,8 +419,9 @@
         })
         .join("");
 
+      this.setMenuView("main");
       this.resultsList.classList.remove("hidden");
-      this.startBtn.textContent = "Race Again";
+      this.startBtn.textContent = "▶ Race Again";
       this.overlay.classList.remove("hidden");
     }
 
@@ -329,8 +449,9 @@
         )}</span></div>
       `;
 
+      this.setMenuView("main");
       this.resultsList.classList.remove("hidden");
-      this.startBtn.textContent = "Try Again";
+      this.startBtn.textContent = "▶ Try Again";
       this.overlay.classList.remove("hidden");
     }
 

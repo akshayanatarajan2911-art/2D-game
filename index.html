@@ -25,9 +25,11 @@
         <span><kbd>R</kbd> Restart</span>
       </div>
       <div class="audio-controls" aria-label="Audio controls">
-        <button id="musicBtn" class="audio-btn active" type="button" title="Toggle background music (M)">Music: On</button>
+        <button id="musicBtn" class="audio-btn active" type="button" title="Toggle background music (M)">Music:
+          On</button>
         <button id="sfxBtn" class="audio-btn active" type="button" title="Toggle sound effects (N)">SFX: On</button>
-        <input id="volumeSlider" class="volume-slider" type="range" min="0" max="100" value="65" aria-label="Master volume" />
+        <input id="volumeSlider" class="volume-slider" type="range" min="0" max="100" value="65"
+          aria-label="Master volume" />
       </div>
     </header>
 
@@ -36,24 +38,103 @@
 
       <div id="overlay" class="overlay">
         <div class="overlay-card">
-          <p class="eyebrow">SINGLE-SCREEN RIVER CIRCUIT</p>
-          <h2 id="overlayTitle">Ready to Race?</h2>
-          <p id="overlaySubtitle" class="subtitle">
-            Complete 3 laps down the flowing river circuit ahead of the rival boats. Stay off the riverbanks and hit
-            boost currents!
-          </p>
-          <div id="resultsList" class="results-list hidden"></div>
-          <div class="difficulty-picker" role="group" aria-label="Difficulty level">
-            <button class="diff-btn" type="button" data-difficulty="easy">Easy</button>
-            <button class="diff-btn active" type="button" data-difficulty="medium">Medium</button>
-            <button class="diff-btn" type="button" data-difficulty="hard">Hard</button>
+            <!-- Main Start / Finish Menu View -->
+            <div id="menuMainView" class="menu-view">
+              <div class="menu-crest" aria-hidden="true">
+                <svg viewBox="0 0 64 32" width="60" height="30">
+                  <path d="M62 16 C48 25, 22 27, 4 24 L2 16 L4 8 C22 5, 48 7, 62 16 Z" fill="#ef4444" stroke="#0f172a"
+                    stroke-width="2" />
+                  <path d="M52 16 C40 21, 20 22, 8 20 L8 12 C20 10, 40 11, 52 16 Z" fill="#f8fafc" />
+                  <path d="M48 16 L10 18 L10 14 Z" fill="#fde047" />
+                  <path d="M32 16 C28 21, 22 21, 20 19 L22 16 L20 13 C22 11, 28 11, 32 16 Z" fill="#0ea5e9" />
+                </svg>
+              </div>
+              <p class="eyebrow">SINGLE-SCREEN RIVER CIRCUIT</p>
+              <h2 id="overlayTitle" class="menu-title">River Sprint</h2>
+              <p id="overlaySubtitle" class="subtitle">
+                Race 3 laps down the flowing river, pass moving gates, hit all 6 checkpoints, and outrun your rivals.
+              </p>
+              <div id="resultsList" class="results-list hidden"></div>
+              <p id="menuPresetPill" class="menu-preset-pill">
+                Mode: <strong>Medium</strong> • 4 Gates • 8 Obstacles • 3 Lives
+              </p>
+              <div class="menu-actions">
+                <button id="startBtn" class="primary-btn menu-cta" type="button">▶ Play</button>
+                <div class="menu-secondary-row">
+                  <button id="instructionsBtn" class="secondary-btn" type="button">Instructions</button>
+                  <button id="settingsBtn" class="secondary-btn" type="button">Settings</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Instructions Sub-View -->
+            <div id="menuInstructionsView" class="menu-view hidden">
+              <p class="eyebrow">HOW TO PLAY</p>
+              <h2 class="subview-title">Race Guide</h2>
+              <div class="guide-grid">
+                <div class="guide-item">
+                  <h3>Boat Controls</h3>
+                  <p><kbd>W</kbd>/<kbd>↑</kbd> Forward &nbsp; <kbd>S</kbd>/<kbd>↓</kbd> Reverse</p>
+                  <p><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer &nbsp; <kbd>Space</kbd> Boost</p>
+                  <p><kbd>R</kbd> Quick Restart &nbsp; <kbd>M</kbd>/<kbd>N</kbd> Audio</p>
+                </div>
+                <div class="guide-item">
+                  <h3>River Hazards & Currents</h3>
+                  <p>Ride <strong>Rapids</strong> &amp; cyan <strong>Boost Pads</strong> for extra speed. Watch for
+                    <strong>Cross-Currents</strong> and swirling <strong>Eddies</strong>.</p>
+                  <p>Avoid <strong>Moving Gates</strong>, <strong>Logs</strong>, <strong>Rocks</strong>, and
+                    <strong>Barriers</strong> or you lose a life.</p>
+                </div>
+                <div class="guide-item">
+                  <h3>Gates, Checkpoints & Scoring</h3>
+                  <p>Cleanly pass moving gates (<strong>+100</strong>) and complete <strong>CP 1–6</strong> in order
+                    (<strong>+150</strong>) to build up to a <strong>x5 Streak</strong>.</p>
+                </div>
+              </div>
+              <div class="subview-footer">
+                <button id="instrBackBtn" class="secondary-btn" type="button">← Back</button>
+                <button id="instrPlayBtn" class="primary-btn" type="button">▶ Play Now</button>
+              </div>
+            </div>
+
+            <!-- Settings Sub-View -->
+            <div id="menuSettingsView" class="menu-view hidden">
+              <p class="eyebrow">GAME OPTIONS</p>
+              <h2 class="subview-title">Settings</h2>
+
+              <div class="settings-section">
+                <label class="settings-label">Difficulty Level</label>
+                <div class="difficulty-picker" role="group" aria-label="Difficulty level">
+                  <button class="diff-btn" type="button" data-difficulty="easy">Easy</button>
+                  <button class="diff-btn active" type="button" data-difficulty="medium">Medium</button>
+                  <button class="diff-btn" type="button" data-difficulty="hard">Hard</button>
+                </div>
+                <p id="difficultyMeta" class="difficulty-meta">
+                  Standard speed • 4 moving gates • 8 obstacles • 3 lives
+                </p>
+              </div>
+
+              <div class="settings-section">
+                <label class="settings-label">Audio &amp; Music</label>
+                <div class="settings-audio-row">
+                  <button id="settingsMusicBtn" class="audio-btn active" type="button">Music: On</button>
+                  <button id="settingsSfxBtn" class="audio-btn active" type="button">SFX: On</button>
+                </div>
+                <div class="settings-volume-row">
+                  <span>Master Volume</span>
+                  <input id="settingsVolumeSlider" class="volume-slider wide" type="range" min="0" max="100" value="65"
+                    aria-label="Settings master volume" />
+                  <span id="settingsVolumeLabel" class="volume-pct">65%</span>
+                </div>
+              </div>
+
+              <div class="subview-footer">
+                <button id="settingsBackBtn" class="secondary-btn" type="button">← Back</button>
+                <button id="settingsPlayBtn" class="primary-btn" type="button">▶ Play Now</button>
+              </div>
+            </div>
           </div>
-          <p id="difficultyMeta" class="difficulty-meta">
-            Standard speed • 4 moving gates • 8 obstacles • 3 lives
-          </p>
-          <button id="startBtn" class="primary-btn" type="button">Start Race</button>
         </div>
-      </div>
     </section>
   </main>
 

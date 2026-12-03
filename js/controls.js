@@ -21,6 +21,7 @@
     constructor(callbacks = {}) {
       this.onRestart = callbacks.onRestart || null;
       this.onStart = callbacks.onStart || null;
+      this.onBack = callbacks.onBack || null;
       this.onToggleMusic = callbacks.onToggleMusic || null;
       this.onToggleSfx = callbacks.onToggleSfx || null;
       this.activeCodes = new Set();
@@ -51,6 +52,8 @@
             if (this.onToggleMusic) this.onToggleMusic();
           } else if (e.code === "KeyN" || lowerKey === "n") {
             if (this.onToggleSfx) this.onToggleSfx();
+          } else if (e.code === "Escape") {
+            if (this.onBack) this.onBack();
           } else if (e.code === "Enter" || e.code === "Space") {
             if (this.onStart) this.onStart();
           }
