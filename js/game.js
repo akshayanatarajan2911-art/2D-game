@@ -102,14 +102,19 @@
       this.difficultyButtons = Array.from(
         document.querySelectorAll(".diff-btn")
       );
+      this.musicBtn = document.getElementById("musicBtn");
+      this.sfxBtn = document.getElementById("sfxBtn");
+      this.volumeSlider = document.getElementById("volumeSlider");
 
       this.difficulty = "medium";
+      this.audio = new global.SoundEngine();
       this.track = new global.Track();
       this.boats = [];
       this.player = null;
 
       this.state = "ready"; // ready | countdown | racing | finished
       this.countdownTimer = 0;
+      this.lastCountdownBeep = 4;
       this.raceTime = 0;
       this.ambientTime = 0;
       this.lastTimestamp = 0;
@@ -128,7 +133,9 @@
           if (this.state === "ready" || this.state === "finished") {
             this.startRace();
           }
-        }
+        },
+        onToggleMusic: () => this.toggleMusic(),
+        onToggleSfx: () => this.toggleSfx()
       });
 
       this.controls.registerBadges({
@@ -144,15 +151,64 @@
     }
 
     _bindEvents() {
+      const unlockOnce = () => {
+        this.audio.unlock();
+      };
+      window.addEventListener("pointerdown", unlockOnce, { once: true });
+      window.addEventListener("keydown", unlockOnce, { once: true });
+
       this.startBtn.addEventListener("click", () => {
         this.startRace();
       });
 
       this.difficultyButtons.forEach((btn) => {
         btn.addEventListener("click", () => {
+          this.audio.unlock();
           this.setDifficulty(btn.dataset.difficulty);
         });
       });
+
+      if (this.musicBtn) {
+        this.musicBtn.addEventListener("click", () => {
+          this.musicBtn.blur();
+          this.toggleMusic();
+        });
+      }
+
+      if (this.sfxBtn) {
+        this.sfxBtn.addEventListener("click", () => {
+          this.sfxBtn.blur();
+          this.toggleSfx();
+        });
+      }
+
+      if (this.volumeSlider) {
+        this.volumeSlider.addEventListener("input", (e) => {
+          this.audio.unlock();
+          this.audio.setMasterVolume(Number(e.target.value) / 100);
+        });
+        this.volumeSlider.addEventListener("change", () => {
+          this.volumeSlider.blur();
+        });
+      }
+    }
+
+    toggleMusic() {
+      this.audio.unlock();
+      const on = this.audio.setMusicEnabled(!this.audio.musicEnabled);
+      if (this.musicBtn) {
+        this.musicBtn.textContent = on ? "Music: On" : "Music: Off";
+        this.musicBtn.classList.toggle("active", on);
+      }
+    }
+
+    toggleSfx() {
+      this.audio.unlock();
+      const on = this.audio.setSfxEnabled(!this.audio.sfxEnabled);
+      if (this.sfxBtn) {
+        this.sfxBtn.textContent = on ? "SFX: On" : "SFX: Off";
+        this.sfxBtn.classList.toggle("active", on);
+      }
     }
 
     setDifficulty(level) {
@@ -201,9 +257,11 @@
       this.scorePopups = [];
       this.raceTime = 0;
       this.countdownTimer = 3.2;
+      this.lastCountdownBeep = 4;
     }
 
     startRace() {
+      this.audio.unlock();
       this.startBtn.blur();
       this.difficultyButtons.forEach((btn) => btn.blur());
       this._resetRace();
@@ -214,8 +272,10 @@
 
     _finishRace() {
       this.state = "finished";
+      this.audio.updateBoatAudio(false, 0, 0, false, 0);
       const standings = this._getStandings();
       const playerRank = standings.findIndex((b) => b.isPlayer) + 1;
+      this.audio.playFinish(playerRank === 1);
       const rankBonus = [500, 300, 150, 50][playerRank - 1] || 0;
       const lifeBonus = this.player.lives * 150;
       this.player.score += rankBonus + lifeBonus;
@@ -247,6 +307,8 @@
 
     _gameOver() {
       this.state = "finished";
+      this.audio.updateBoatAudio(false, 0, 0, false, 0);
+      this.audio.playGameOver();
       this.overlayTitle.textContent = "Hull Wrecked!";
       this.overlaySubtitle.textContent = `You lost all ${this.player.maxLives} lives after ${this.player
         .getDistanceMeters()
@@ -294,13 +356,21 @@
 
       if (this.state === "countdown") {
         this.countdownTimer -= dt;
+        const step = Math.ceil(this.countdownTimer);
+        if (step < this.lastCountdownBeep && step >= 1) {
+          this.lastCountdownBeep = step;
+          this.audio.playCountdownTick(false);
+        }
+        this.audio.updateBoatAudio(true, 0.04, 0.12, false, 0);
         if (this.countdownTimer <= 0) {
           this.state = "racing";
+          this.audio.playCountdownTick(true);
         }
         return;
       }
 
       if (this.state !== "racing") {
+        this.audio.updateBoatAudio(false, 0, 0, false, 0);
         return;
       }
 
@@ -312,6 +382,34 @@
       }
 
       global.Boat.resolvePairCollisions(this.boats);
+
+      // Update continuous engine & water splashing audio
+      const speedRatio = Math.hypot(this.player.vx, this.player.vy) / 275;
+      const isBoost =
+        this.player.isBoosting || this.player.padBoostTimer > 0;
+      this.audio.updateBoatAudio(
+        true,
+        speedRatio,
+        this.player.currentThrottle,
+        isBoost,
+        Math.abs(this.player.bankAngle)
+      );
+
+      // Process player one-shot audio events (splashes, collisions, gates, checkpoints)
+      while (this.player.audioEvents.length > 0) {
+        const ev = this.player.audioEvents.shift();
+        if (ev.type === "collision") {
+          this.audio.playCollision(ev.kind, ev.speed);
+        } else if (ev.type === "boostPad") {
+          this.audio.playBoostPad();
+        } else if (ev.type === "gatePass") {
+          this.audio.playGatePass(ev.combo);
+        } else if (ev.type === "checkpoint") {
+          this.audio.playCheckpoint();
+        } else if (ev.type === "lap") {
+          this.audio.playLap();
+        }
+      }
 
       // Drain player score events into animated floating popups
       while (this.player.scoreEvents.length > 0) {

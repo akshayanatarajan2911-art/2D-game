@@ -35,9 +35,10 @@ body {
 
 .top-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   padding: 8px 14px;
   background: rgba(11, 37, 56, 0.85);
   border: 1px solid var(--border-subtle);
@@ -92,6 +93,42 @@ body {
 .controls-hint span.active kbd {
   background: rgba(56, 189, 248, 0.35);
   border-color: rgba(186, 230, 253, 0.7);
+}
+
+.audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  transition: all 0.14s ease;
+}
+
+.audio-btn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.audio-btn.active {
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.24);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.volume-slider {
+  width: 68px;
+  accent-color: #38bdf8;
+  cursor: pointer;
 }
 
 kbd {

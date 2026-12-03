@@ -24,6 +24,11 @@
         <span data-control="boost"><kbd>Space</kbd> Boost</span>
         <span><kbd>R</kbd> Restart</span>
       </div>
+      <div class="audio-controls" aria-label="Audio controls">
+        <button id="musicBtn" class="audio-btn active" type="button" title="Toggle background music (M)">Music: On</button>
+        <button id="sfxBtn" class="audio-btn active" type="button" title="Toggle sound effects (N)">SFX: On</button>
+        <input id="volumeSlider" class="volume-slider" type="range" min="0" max="100" value="65" aria-label="Master volume" />
+      </div>
     </header>
 
     <section class="canvas-stage">
@@ -53,6 +58,7 @@
   </main>
 
   <script defer src="js/collision.js"></script>
+  <script defer src="js/audio.js"></script>
   <script defer src="js/track.js"></script>
   <script defer src="js/boat.js"></script>
   <script defer src="js/controls.js"></script>

@@ -21,6 +21,8 @@
     constructor(callbacks = {}) {
       this.onRestart = callbacks.onRestart || null;
       this.onStart = callbacks.onStart || null;
+      this.onToggleMusic = callbacks.onToggleMusic || null;
+      this.onToggleSfx = callbacks.onToggleSfx || null;
       this.activeCodes = new Set();
       this.activeKeys = new Set();
       this.keyBadges = {};
@@ -42,8 +44,13 @@
         if (e.key) this.activeKeys.add(e.key.toLowerCase());
 
         if (!e.repeat) {
-          if (e.code === "KeyR" || (e.key || "").toLowerCase() === "r") {
+          const lowerKey = (e.key || "").toLowerCase();
+          if (e.code === "KeyR" || lowerKey === "r") {
             if (this.onRestart) this.onRestart();
+          } else if (e.code === "KeyM" || lowerKey === "m") {
+            if (this.onToggleMusic) this.onToggleMusic();
+          } else if (e.code === "KeyN" || lowerKey === "n") {
+            if (this.onToggleSfx) this.onToggleSfx();
           } else if (e.code === "Enter" || e.code === "Space") {
             if (this.onStart) this.onStart();
           }

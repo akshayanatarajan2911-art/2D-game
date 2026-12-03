@@ -80,6 +80,7 @@
       this.checkpointsCompleted = 0;
       this.checkpointTimes = [];
       this.scoreEvents = [];
+      this.audioEvents = [];
 
       // Active river current telemetry
       this.activeCurrentLabel = null;
@@ -427,7 +428,10 @@
       }
 
       if (deepestBank) {
-        this._applySpriteHit(deepestBank, 0, 0, 1.25, 0.9);
+        const impact = this._applySpriteHit(deepestBank, 0, 0, 1.25, 0.9);
+        if (this.isPlayer && impact > 22) {
+          this.audioEvents.push({ type: "collision", kind: "bank", speed: impact });
+        }
         hull = this.getHullPolygon();
       }
 
@@ -441,6 +445,7 @@
             this.score += 50;
             this.padScoreCooldown = 1.25;
             if (this.isPlayer) {
+              this.audioEvents.push({ type: "boostPad" });
               this.scoreEvents.push({
                 x: this.x,
                 y: this.y - 22,
@@ -462,7 +467,10 @@
 
         const mtv = Col.polygonVsCircle(hull, b.x, b.y, b.radius);
         if (mtv) {
-          this._applySpriteHit(mtv, 0, 0, 1.45, 0.84);
+          const impact = this._applySpriteHit(mtv, 0, 0, 1.45, 0.84);
+          if (this.isPlayer && impact > 20) {
+            this.audioEvents.push({ type: "collision", kind: "buoy", speed: impact });
+          }
           hull = this.getHullPolygon();
         }
       }
@@ -479,6 +487,9 @@
         if (mtv) {
           this.hitGateIdsThisLap.add(g.id);
           const impact = this._applySpriteHit(mtv, g.vx, g.vy, 1.45, 0.85);
+          if (this.isPlayer && impact > 20) {
+            this.audioEvents.push({ type: "collision", kind: "gate", speed: impact });
+          }
           this._damageFromHazard(impact);
           hull = this.getHullPolygon();
         }
@@ -504,6 +515,9 @@
             ob.kind === "rock" ? 1.5 : 1.4,
             ob.kind === "rock" ? 0.8 : 0.84
           );
+          if (this.isPlayer && impact > 20) {
+            this.audioEvents.push({ type: "collision", kind: ob.kind, speed: impact });
+          }
           this._damageFromHazard(impact);
           hull = this.getHullPolygon();
         }
@@ -541,6 +555,7 @@
                 (100 + (this.combo - 1) * 25) * this.scoreMultiplier
               );
               this.score += pts;
+              this.audioEvents.push({ type: "gatePass", combo: this.combo });
               this.scoreEvents.push({
                 x: this.x,
                 y: this.y - 24,
@@ -569,6 +584,7 @@
                 (150 + (this.combo - 1) * 25) * this.scoreMultiplier
               );
               this.score += pts;
+              this.audioEvents.push({ type: "checkpoint" });
               this.scoreEvents.push({
                 x: this.x,
                 y: this.y - 26,
@@ -609,6 +625,7 @@
           const lapPts = Math.round(250 * this.scoreMultiplier);
           this.score += lapPts;
           if (this.isPlayer) {
+            this.audioEvents.push({ type: "lap" });
             this.scoreEvents.push({
               x: this.x,
               y: this.y - 28,
@@ -1067,6 +1084,16 @@
               mtv.ny,
               -relNormal
             );
+          }
+          if (-relNormal > 24) {
+            const playerBoat = a.isPlayer ? a : b.isPlayer ? b : null;
+            if (playerBoat) {
+              playerBoat.audioEvents.push({
+                type: "collision",
+                kind: "boat",
+                speed: -relNormal
+              });
+            }
           }
         }
       }
