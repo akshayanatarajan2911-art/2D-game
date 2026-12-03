@@ -123,6 +123,7 @@
         });
       });
       this.player = this.boats[0];
+      this.scorePopups = [];
       this.raceTime = 0;
       this.countdownTimer = 3.2;
     }
@@ -147,9 +148,9 @@
         playerRank === 1 ? "Victory!" : `Finished ${ordinal(playerRank)}!`;
       this.overlaySubtitle.textContent = `Time: ${formatTime(
         this.player.finishTime || this.raceTime
-      )}  •  Distance: ${this.player.getDistanceMeters().toLocaleString()} m  •  Score: ${this.player
-        .getScore()
-        .toLocaleString()}`;
+      )}  •  Gates: ${this.player.gatesPassed}  •  Checkpoints: ${
+        this.player.checkpointsCompleted
+      }  •  Score: ${this.player.getScore().toLocaleString()}`;
 
       this.resultsList.innerHTML = standings
         .map((boat, idx) => {
@@ -179,6 +180,9 @@
         <div class="result-row"><span><strong>Final Score</strong></span><span>${this.player
           .getScore()
           .toLocaleString()}</span></div>
+        <div class="result-row"><span><strong>Gates / Checkpoints</strong></span><span>${
+          this.player.gatesPassed
+        } / ${this.player.checkpointsCompleted}</span></div>
         <div class="result-row"><span><strong>Distance</strong></span><span>${this.player
           .getDistanceMeters()
           .toLocaleString()} m</span></div>
@@ -233,6 +237,28 @@
 
       global.Boat.resolvePairCollisions(this.boats);
 
+      // Drain player score events into animated floating popups
+      while (this.player.scoreEvents.length > 0) {
+        const ev = this.player.scoreEvents.shift();
+        this.scorePopups.push({
+          x: ev.x,
+          y: ev.y,
+          text: ev.text,
+          color: ev.color,
+          life: 1.05,
+          maxLife: 1.05
+        });
+      }
+
+      for (let i = this.scorePopups.length - 1; i >= 0; i--) {
+        const p = this.scorePopups[i];
+        p.life -= dt;
+        p.y -= 32 * dt;
+        if (p.life <= 0) {
+          this.scorePopups.splice(i, 1);
+        }
+      }
+
       if (this.player.lives <= 0) {
         this._gameOver();
       } else if (this.player.finished) {
@@ -244,8 +270,8 @@
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-      // Track, water, boost pads, finish line, buoys
-      this.track.draw(ctx, this.ambientTime);
+      // Track, water, checkpoints, boost pads, finish line, buoys
+      this.track.draw(ctx, this.ambientTime, this.player.nextCheckpointIdx);
 
       // Boat wakes underneath boats
       for (let i = 0; i < this.boats.length; i++) {
@@ -259,6 +285,9 @@
 
       // Overhead Start/Finish racing gantry above boats
       this.track.drawForeground(ctx, this.ambientTime);
+
+      // Floating score popups above river & gantry
+      this._drawScorePopups(ctx);
 
       // In-canvas HUD
       this._drawHUD(ctx);
@@ -346,12 +375,18 @@
         ctx.fill();
       }
 
-      // 3. Bottom-left panel: Score & Distance
+      // 3. Bottom-left panel: Score, Streak & Distance
       this._drawHudCard(ctx, 16, this.canvas.height - 70, 248, 56);
       ctx.fillStyle = "#93c5fd";
       ctx.font = "600 11px system-ui, sans-serif";
       ctx.fillText("SCORE", 30, this.canvas.height - 51);
-      ctx.fillText("DISTANCE", 140, this.canvas.height - 51);
+      ctx.fillText("DISTANCE", 148, this.canvas.height - 51);
+
+      if (this.player.combo > 1) {
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "800 11px system-ui, sans-serif";
+        ctx.fillText(`x${this.player.combo}`, 74, this.canvas.height - 51);
+      }
 
       ctx.fillStyle = "#fde047";
       ctx.font = "800 19px system-ui, sans-serif";
@@ -365,7 +400,7 @@
       ctx.font = "800 19px system-ui, sans-serif";
       ctx.fillText(
         `${this.player.getDistanceMeters().toLocaleString()} m`,
-        140,
+        148,
         this.canvas.height - 27
       );
 
@@ -410,6 +445,23 @@
           ctx.fillText(pillLabel, this.canvas.width / 2, pillY + pillH / 2 + 0.5);
           ctx.restore();
         }
+      }
+    }
+
+    _drawScorePopups(ctx) {
+      for (let i = 0; i < this.scorePopups.length; i++) {
+        const p = this.scorePopups[i];
+        const alpha = Math.max(0, Math.min(1, p.life / (p.maxLife * 0.6)));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = "800 13px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "rgba(3, 18, 28, 0.8)";
+        ctx.fillText(p.text, p.x + 1, p.y + 1.5);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, p.x, p.y);
+        ctx.restore();
       }
     }
 

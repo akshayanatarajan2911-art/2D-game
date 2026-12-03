@@ -65,23 +65,29 @@
       this.padScoreCooldown = 0;
       this.isBoosting = false;
 
-      // Race telemetry: score, distance & remaining lives
+      // Race telemetry: score, streak, gates, checkpoints, distance & lives
       this.maxLives = 3;
       this.lives = 3;
       this.invulnTimer = 0;
       this.distancePx = 0;
       this.score = 0;
+      this.combo = 0;
+      this.gatesPassed = 0;
+      this.checkpointsCompleted = 0;
+      this.scoreEvents = [];
 
       // Active river current telemetry
       this.activeCurrentLabel = null;
       this.activeCurrentType = "stream";
 
-      // Lap & progress tracking
+      // Lap & checkpoint progress tracking
       this.lap = 1;
       this.finished = false;
       this.finishTime = null;
       this.lastSampleIdx = options.sampleIdx;
-      this.maxSectorReached = 0; // 0..3 quarter-track checkpoints
+      this.nextCheckpointIdx = 0;
+      this.passedGateIdsThisLap = new Set();
+      this.hitGateIdsThisLap = new Set();
       this.totalProgress = 0;
 
       // Wake trail & spray particles
@@ -378,7 +384,14 @@
       }
       this.lives = Math.max(0, this.lives - 1);
       this.invulnTimer = 1.6;
+      this.combo = 0;
       this.score = Math.max(0, this.score - 50);
+      this.scoreEvents.push({
+        x: this.x,
+        y: this.y - 22,
+        text: "-50 HIT",
+        color: "#f87171"
+      });
     }
 
     _handleTrackInteractions(track) {
@@ -420,6 +433,14 @@
           if (this.padScoreCooldown <= 0 && !this.finished) {
             this.score += 50;
             this.padScoreCooldown = 1.25;
+            if (this.isPlayer) {
+              this.scoreEvents.push({
+                x: this.x,
+                y: this.y - 22,
+                text: "+50 BOOST",
+                color: "#67e8f9"
+              });
+            }
           }
         }
       }
@@ -449,6 +470,7 @@
 
         const mtv = Col.polygonVsPolygon(hull, g.hitbox);
         if (mtv) {
+          this.hitGateIdsThisLap.add(g.id);
           const impact = this._applySpriteHit(mtv, g.vx, g.vy, 1.45, 0.85);
           this._damageFromHazard(impact);
           hull = this.getHullPolygon();
@@ -490,24 +512,96 @@
       // Relative index from finish line [0 .. total-1]
       const rel = (currIdx - finishIdx + total) % total;
       const prevRel = (this.lastSampleIdx - finishIdx + total) % total;
-      const quarter = Math.floor((rel / total) * 4);
+      const forwardStep = rel > prevRel && rel - prevRel < total * 0.5;
+      const preStartGrid =
+        this.lap === 1 && this.nextCheckpointIdx === 0 && rel > total * 0.75;
 
-      if (quarter === this.maxSectorReached + 1) {
-        this.maxSectorReached = quarter;
+      // 1. Moving gate pass rewards (clean pass without hitting that gate)
+      if (this.isPlayer && !this.finished && forwardStep && !preStartGrid) {
+        for (let i = 0; i < track.movingGates.length; i++) {
+          const g = track.movingGates[i];
+          const gRel = (g.sampleIdx - finishIdx + total) % total;
+          if (
+            prevRel < gRel &&
+            rel >= gRel &&
+            !this.passedGateIdsThisLap.has(g.id)
+          ) {
+            this.passedGateIdsThisLap.add(g.id);
+            if (!this.hitGateIdsThisLap.has(g.id)) {
+              this.gatesPassed += 1;
+              this.combo = Math.min(5, this.combo + 1);
+              const pts = 100 + (this.combo - 1) * 25;
+              this.score += pts;
+              this.scoreEvents.push({
+                x: this.x,
+                y: this.y - 24,
+                text:
+                  this.combo > 1
+                    ? `+${pts} GATE x${this.combo}`
+                    : `+${pts} GATE`,
+                color: "#38bdf8"
+              });
+            }
+          }
+        }
       }
 
-      // Crossed finish line forward after passing through sectors 1, 2, 3
-      if (prevRel > total * 0.75 && rel < total * 0.25 && this.maxSectorReached >= 2) {
+      // 2. Sequential checkpoint completion rewards
+      if (!this.finished && forwardStep && !preStartGrid) {
+        if (this.nextCheckpointIdx < track.checkpoints.length) {
+          const cp = track.checkpoints[this.nextCheckpointIdx];
+          if (prevRel < cp.relOffset && rel >= cp.relOffset) {
+            this.nextCheckpointIdx += 1;
+            if (this.isPlayer) {
+              this.checkpointsCompleted += 1;
+              this.combo = Math.min(5, this.combo + 1);
+              const pts = 150 + (this.combo - 1) * 25;
+              this.score += pts;
+              this.scoreEvents.push({
+                x: this.x,
+                y: this.y - 26,
+                text: `+${pts} ${cp.label}`,
+                color: "#fde047"
+              });
+            }
+          }
+        }
+      }
+
+      // 3. Finish line crossing after all checkpoints completed
+      if (
+        prevRel > total * 0.75 &&
+        rel < total * 0.25 &&
+        this.nextCheckpointIdx >= track.checkpoints.length
+      ) {
         if (this.lap >= totalLaps) {
           if (!this.finished) {
             this.finished = true;
             this.finishTime = raceTime;
-            this.score += 250;
+            this.score += 300;
+            if (this.isPlayer) {
+              this.scoreEvents.push({
+                x: this.x,
+                y: this.y - 28,
+                text: "+300 FINISH!",
+                color: "#4ade80"
+              });
+            }
           }
         } else {
           this.lap += 1;
-          this.maxSectorReached = 0;
+          this.nextCheckpointIdx = 0;
+          this.passedGateIdsThisLap.clear();
+          this.hitGateIdsThisLap.clear();
           this.score += 250;
+          if (this.isPlayer) {
+            this.scoreEvents.push({
+              x: this.x,
+              y: this.y - 28,
+              text: "+250 LAP!",
+              color: "#4ade80"
+            });
+          }
         }
       }
 
@@ -519,7 +613,7 @@
       } else {
         // Handle pre-start grid behind finish line on lap 1
         let effectiveRel = rel;
-        if (this.lap === 1 && this.maxSectorReached === 0 && rel > total * 0.75) {
+        if (this.lap === 1 && this.nextCheckpointIdx === 0 && rel > total * 0.75) {
           effectiveRel = rel - total;
         }
         this.totalProgress = (this.lap - 1) * total + effectiveRel;

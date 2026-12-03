@@ -73,6 +73,7 @@
       this.halfWidth = TRACK_HALF_WIDTH;
       this.samples = this._buildSamples();
       this.finishIndex = this._findFinishIndex();
+      this.checkpoints = this._buildCheckpoints();
       this.boostPads = this._buildBoostPads();
       this.currentZones = this._buildCurrentZones();
       this.movingGates = this._buildMovingGates();
@@ -137,6 +138,27 @@
         }
       }
       return bestIdx;
+    }
+
+    _buildCheckpoints() {
+      const total = this.samples.length;
+      const offsets = [44, 133, 169];
+      return offsets.map((relOffset, idx) => {
+        const sampleIdx = (this.finishIndex + relOffset) % total;
+        const s = this.samples[sampleIdx];
+        return {
+          id: `cp-${idx + 1}`,
+          index: idx,
+          label: `CP ${idx + 1}`,
+          sampleIdx,
+          relOffset,
+          x: s.x,
+          y: s.y,
+          angle: s.angle,
+          nx: s.nx,
+          ny: s.ny
+        };
+      });
     }
 
     _isInHudZone(x, y) {
@@ -1073,7 +1095,7 @@
       return slots;
     }
 
-    draw(ctx, timeSec) {
+    draw(ctx, timeSec, nextCheckpointIdx = 0) {
       // Blit pre-rendered riverbanks, terrain, trees, rocks, and spectator stands
       ctx.drawImage(this.staticBgCanvas, 0, 0);
 
@@ -1091,6 +1113,9 @@
 
       // Water boost pads
       this._drawBoostPads(ctx, timeSec);
+
+      // River checkpoint gates
+      this._drawCheckpoints(ctx, timeSec, nextCheckpointIdx);
 
       // Checkered finish line across the river
       this._drawFinishLine(ctx);
@@ -1908,6 +1933,73 @@
       });
 
       ctx.restore();
+    }
+
+    _drawCheckpoints(ctx, timeSec, nextCheckpointIdx) {
+      const span = this.halfWidth - 3;
+      const pulse = 0.65 + 0.35 * Math.sin(timeSec * 5);
+
+      for (let i = 0; i < this.checkpoints.length; i++) {
+        const cp = this.checkpoints[i];
+        const completed = i < nextCheckpointIdx;
+        const isNext = i === nextCheckpointIdx;
+
+        const lineColor = completed
+          ? "rgba(74, 222, 128, 0.38)"
+          : isNext
+          ? `rgba(253, 224, 71, ${0.58 * pulse})`
+          : "rgba(56, 189, 248, 0.28)";
+        const buoyColor = completed
+          ? "#22c55e"
+          : isNext
+          ? "#facc15"
+          : "#38bdf8";
+
+        ctx.save();
+        ctx.translate(cp.x, cp.y);
+        ctx.rotate(cp.angle);
+
+        // Glowing dashed checkpoint line across the river
+        ctx.strokeStyle = lineColor;
+        ctx.lineWidth = isNext ? 3 : 2;
+        ctx.setLineDash([7, 7]);
+        ctx.lineDashOffset = -timeSec * 18;
+        ctx.beginPath();
+        ctx.moveTo(0, -span);
+        ctx.lineTo(0, span);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Twin checkpoint marker buoys on both sides of the river channel
+        [-span, span].forEach((yPos) => {
+          ctx.fillStyle = "#0f172a";
+          ctx.beginPath();
+          ctx.arc(0, yPos, 6.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = buoyColor;
+          ctx.beginPath();
+          ctx.arc(0, yPos, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Compact checkpoint label on the inner buoy side
+        ctx.save();
+        ctx.translate(0, -span - 11);
+        ctx.rotate(-cp.angle);
+        ctx.fillStyle = completed
+          ? "#4ade80"
+          : isNext
+          ? "#fde047"
+          : "#bae6fd";
+        ctx.font = "700 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(completed ? `${cp.label} ✓` : cp.label, 0, 0);
+        ctx.restore();
+
+        ctx.restore();
+      }
     }
   }
 
