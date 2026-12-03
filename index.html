@@ -158,6 +158,35 @@
               <button id="pauseMainBtn" class="secondary-btn" type="button">Main Menu</button>
             </div>
           </div>
+
+          <!-- Game Over / Race Results View -->
+          <div id="menuGameOverView" class="menu-view hidden">
+            <p id="goEyebrow" class="eyebrow">GAME OVER</p>
+            <h2 id="goTitle" class="subview-title">Hull Wrecked!</h2>
+            <p id="goSubtitle" class="subtitle"></p>
+
+            <div class="gameover-stats-grid">
+              <div class="stat-box highlight">
+                <span class="stat-label">FINAL SCORE</span>
+                <strong id="goFinalScore" class="stat-value score">0</strong>
+                <span id="goBestBadge" class="best-badge hidden">NEW BEST!</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">RACE TIME</span>
+                <strong id="goRaceTime" class="stat-value">00:00.0</strong>
+              </div>
+            </div>
+
+            <div id="goDetailsList" class="results-list"></div>
+
+            <div class="menu-actions">
+              <button id="goRestartBtn" class="primary-btn menu-cta" type="button">↻ Restart Race</button>
+              <div class="menu-secondary-row">
+                <button id="goSettingsBtn" class="secondary-btn" type="button">Settings</button>
+                <button id="goMainBtn" class="secondary-btn" type="button">Main Menu</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

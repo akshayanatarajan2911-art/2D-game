@@ -100,6 +100,17 @@
       this.menuInstructionsView = document.getElementById("menuInstructionsView");
       this.menuSettingsView = document.getElementById("menuSettingsView");
       this.menuPauseView = document.getElementById("menuPauseView");
+      this.menuGameOverView = document.getElementById("menuGameOverView");
+      this.goEyebrow = document.getElementById("goEyebrow");
+      this.goTitle = document.getElementById("goTitle");
+      this.goSubtitle = document.getElementById("goSubtitle");
+      this.goFinalScore = document.getElementById("goFinalScore");
+      this.goBestBadge = document.getElementById("goBestBadge");
+      this.goRaceTime = document.getElementById("goRaceTime");
+      this.goDetailsList = document.getElementById("goDetailsList");
+      this.goRestartBtn = document.getElementById("goRestartBtn");
+      this.goSettingsBtn = document.getElementById("goSettingsBtn");
+      this.goMainBtn = document.getElementById("goMainBtn");
       this.pauseStats = document.getElementById("pauseStats");
       this.menuPresetPill = document.getElementById("menuPresetPill");
       this.startBtn = document.getElementById("startBtn");
@@ -130,7 +141,8 @@
       this.settingsVolumeLabel = document.getElementById("settingsVolumeLabel");
 
       this.difficulty = "medium";
-      this.menuView = "main"; // main | instructions | settings
+      this.menuView = "main"; // main | instructions | settings | pause | gameover
+      this.bestScore = this._loadBestScore();
       this.audio = new global.SoundEngine();
       this.track = new global.Track();
       this.boats = [];
@@ -156,8 +168,8 @@
         },
         onStart: () => {
           if (
-            (this.state === "ready" || this.state === "finished") &&
-            this.menuView === "main"
+            (this.state === "ready" && this.menuView === "main") ||
+            (this.state === "finished" && this.menuView === "gameover")
           ) {
             this.startRace();
           } else if (this.state === "paused" && this.menuView === "pause") {
@@ -173,10 +185,9 @@
             } else {
               this.setMenuView("pause");
             }
-          } else if (
-            (this.state === "ready" || this.state === "finished") &&
-            this.menuView !== "main"
-          ) {
+          } else if (this.state === "finished" && this.menuView !== "gameover") {
+            this.setMenuView("gameover");
+          } else if (this.state === "ready" && this.menuView !== "main") {
             this.setMenuView("main");
           }
         },
@@ -236,7 +247,27 @@
 
       if (this.settingsBackBtn) {
         this.settingsBackBtn.addEventListener("click", () => {
-          this.setMenuView(this.state === "paused" ? "pause" : "main");
+          if (this.state === "paused") this.setMenuView("pause");
+          else if (this.state === "finished") this.setMenuView("gameover");
+          else this.setMenuView("main");
+        });
+      }
+
+      if (this.goRestartBtn) {
+        this.goRestartBtn.addEventListener("click", () => {
+          this.startRace();
+        });
+      }
+
+      if (this.goSettingsBtn) {
+        this.goSettingsBtn.addEventListener("click", () => {
+          this.setMenuView("settings");
+        });
+      }
+
+      if (this.goMainBtn) {
+        this.goMainBtn.addEventListener("click", () => {
+          this.returnToMainMenu();
         });
       }
 
@@ -334,10 +365,8 @@
     }
 
     setMenuView(view) {
-      this.menuView =
-        view === "instructions" || view === "settings" || view === "pause"
-          ? view
-          : "main";
+      const valid = ["main", "instructions", "settings", "pause", "gameover"];
+      this.menuView = valid.includes(view) ? view : "main";
       if (this.menuMainView) {
         this.menuMainView.classList.toggle("hidden", this.menuView !== "main");
       }
@@ -356,10 +385,33 @@
       if (this.menuPauseView) {
         this.menuPauseView.classList.toggle("hidden", this.menuView !== "pause");
       }
+      if (this.menuGameOverView) {
+        this.menuGameOverView.classList.toggle(
+          "hidden",
+          this.menuView !== "gameover"
+        );
+      }
       if (this.instrPlayBtn) {
         this.instrPlayBtn.textContent =
           this.state === "paused" ? "▶ Resume" : "▶ Play Now";
       }
+    }
+
+    _loadBestScore() {
+      try {
+        return Number(localStorage.getItem("riverSprintBestScore")) || 0;
+      } catch (_) {
+        return 0;
+      }
+    }
+
+    _saveBestScore(score) {
+      if (score <= this.bestScore) return false;
+      this.bestScore = score;
+      try {
+        localStorage.setItem("riverSprintBestScore", String(score));
+      } catch (_) {}
+      return true;
     }
 
     _syncPauseButton() {
@@ -551,29 +603,54 @@
       const lifeBonus = this.player.lives * 150;
       this.player.score += rankBonus + lifeBonus;
 
-      this.overlayTitle.textContent =
-        playerRank === 1 ? "Victory!" : `Finished ${ordinal(playerRank)}!`;
-      this.overlaySubtitle.textContent = `Time: ${formatTime(
-        this.player.finishTime || this.raceTime
-      )}  •  Gates: ${this.player.gatesPassed}  •  Checkpoints: ${
-        this.player.checkpointsCompleted
-      }  •  Score: ${this.player.getScore().toLocaleString()}`;
+      const finalScore = this.player.getScore();
+      const isNewBest = this._saveBestScore(finalScore);
+      const raceTimeStr = formatTime(this.player.finishTime || this.raceTime);
 
-      this.resultsList.innerHTML = standings
-        .map((boat, idx) => {
-          const timeLabel = boat.finishTime
-            ? formatTime(boat.finishTime)
-            : "Racing";
-          return `<div class="result-row">
-            <span><strong>${ordinal(idx + 1)}</strong> ${boat.name}</span>
-            <span>${timeLabel}</span>
-          </div>`;
-        })
-        .join("");
+      if (this.goEyebrow) {
+        this.goEyebrow.textContent =
+          playerRank === 1 ? "RACE COMPLETE • 1ST PLACE" : "RACE COMPLETE";
+        this.goEyebrow.className =
+          playerRank === 1 ? "eyebrow victory" : "eyebrow";
+      }
+      if (this.goTitle) {
+        this.goTitle.textContent =
+          playerRank === 1 ? "Victory!" : `Finished ${ordinal(playerRank)}!`;
+      }
+      if (this.goSubtitle) {
+        this.goSubtitle.textContent = `Completed ${TOTAL_LAPS} laps (${this.difficulty.toUpperCase()}) • Distance: ${this.player
+          .getDistanceMeters()
+          .toLocaleString()} m • Gates: ${this.player.gatesPassed} • CP: ${
+          this.player.checkpointsCompleted
+        }`;
+      }
+      if (this.goFinalScore) {
+        this.goFinalScore.textContent = finalScore.toLocaleString();
+      }
+      if (this.goBestBadge) {
+        this.goBestBadge.classList.toggle("hidden", !isNewBest);
+      }
+      if (this.goRaceTime) {
+        this.goRaceTime.textContent = raceTimeStr;
+      }
+      if (this.goDetailsList) {
+        this.goDetailsList.innerHTML = standings
+          .map((boat, idx) => {
+            const timeLabel = boat.finishTime
+              ? formatTime(boat.finishTime)
+              : "Racing";
+            return `<div class="result-row">
+              <span><strong>${ordinal(idx + 1)}</strong> ${boat.name}</span>
+              <span>${timeLabel}</span>
+            </div>`;
+          })
+          .join("");
+      }
+      if (this.goRestartBtn) {
+        this.goRestartBtn.textContent = "↻ Race Again";
+      }
 
-      this.setMenuView("main");
-      this.resultsList.classList.remove("hidden");
-      this.startBtn.textContent = "▶ Race Again";
+      this.setMenuView("gameover");
       this.overlay.classList.remove("hidden");
     }
 
@@ -582,29 +659,49 @@
       this._syncPauseButton();
       this.audio.updateBoatAudio(false, 0, 0, false, 0);
       this.audio.playGameOver();
-      this.overlayTitle.textContent = "Hull Wrecked!";
-      this.overlaySubtitle.textContent = `You lost all ${this.player.maxLives} lives after ${this.player
-        .getDistanceMeters()
-        .toLocaleString()} m.`;
 
-      this.resultsList.innerHTML = `
-        <div class="result-row"><span><strong>Final Score</strong></span><span>${this.player
-          .getScore()
-          .toLocaleString()}</span></div>
-        <div class="result-row"><span><strong>Gates / Checkpoints</strong></span><span>${
-          this.player.gatesPassed
-        } / ${this.player.checkpointsCompleted}</span></div>
-        <div class="result-row"><span><strong>Distance</strong></span><span>${this.player
-          .getDistanceMeters()
-          .toLocaleString()} m</span></div>
-        <div class="result-row"><span><strong>Time Survived</strong></span><span>${formatTime(
-          this.raceTime
-        )}</span></div>
-      `;
+      const finalScore = this.player.getScore();
+      const isNewBest = this._saveBestScore(finalScore);
+      const raceTimeStr = formatTime(this.raceTime);
 
-      this.setMenuView("main");
-      this.resultsList.classList.remove("hidden");
-      this.startBtn.textContent = "▶ Try Again";
+      if (this.goEyebrow) {
+        this.goEyebrow.textContent = "GAME OVER";
+        this.goEyebrow.className = "eyebrow danger";
+      }
+      if (this.goTitle) {
+        this.goTitle.textContent = "Hull Wrecked!";
+      }
+      if (this.goSubtitle) {
+        this.goSubtitle.textContent = `You lost all ${this.player.maxLives} lives on ${this.difficulty.toUpperCase()} mode.`;
+      }
+      if (this.goFinalScore) {
+        this.goFinalScore.textContent = finalScore.toLocaleString();
+      }
+      if (this.goBestBadge) {
+        this.goBestBadge.classList.toggle("hidden", !isNewBest);
+      }
+      if (this.goRaceTime) {
+        this.goRaceTime.textContent = raceTimeStr;
+      }
+      if (this.goDetailsList) {
+        this.goDetailsList.innerHTML = `
+          <div class="result-row"><span><strong>Distance Traveled</strong></span><span>${this.player
+            .getDistanceMeters()
+            .toLocaleString()} m</span></div>
+          <div class="result-row"><span><strong>Gates Passed</strong></span><span>${
+            this.player.gatesPassed
+          }</span></div>
+          <div class="result-row"><span><strong>Checkpoints</strong></span><span>${
+            this.player.checkpointsCompleted
+          }</span></div>
+          <div class="result-row"><span><strong>Best Score</strong></span><span>${this.bestScore.toLocaleString()}</span></div>
+        `;
+      }
+      if (this.goRestartBtn) {
+        this.goRestartBtn.textContent = "↻ Restart Race";
+      }
+
+      this.setMenuView("gameover");
       this.overlay.classList.remove("hidden");
     }
 
